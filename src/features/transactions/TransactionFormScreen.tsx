@@ -1,25 +1,31 @@
 import { DateTimePicker } from '@expo/ui/community/datetime-picker';
 import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  FlatList,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  ToastAndroid,
   View,
 } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
+import { AppIcon } from '@/components/AppIcon';
 import { AppPage } from '@/components/AppPage';
 import { EmptyState } from '@/components/EmptyState';
+import { ModalHeader } from '@/components/ModalHeader';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import { TransactionAmountField } from '@/features/transactions/TransactionAmountField';
+import { focusTransactionAmount } from '@/features/transactions/focus-transaction-amount';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { useAppFeedback } from '@/providers/app-feedback-provider';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
 import { getAccounts } from '@/repositories/account-repository';
 import { getTransactionById } from '@/repositories/transaction-repository';
@@ -30,17 +36,21 @@ import {
   type TransactionDraftErrors,
 } from '@/services/transaction-service';
 import {
+  ACCOUNT_TYPE_LABELS,
   ADD_CATEGORIES,
   SUBTRACT_CATEGORIES,
   type Account,
   type FinancialTransactionDraft,
   type FinancialTransactionType,
+  type TransactionHistoryRecord,
   type TransactionCategory,
 } from '@/types/finance';
-import { parseMoneyToCentavos } from '@/utils/currency';
+import { formatCentavos, parseMoneyToCentavos } from '@/utils/currency';
 import { formatVisibleCentavos } from '@/utils/privacy';
-import { mergeDateTimeSelection } from '@/utils/transaction-date';
+import { getManilaDateKey, mergeDateTimeSelection } from '@/utils/transaction-date';
+import { projectTransactionBalance } from '@/utils/transaction-preview';
 import { runSubmissionOnce, type SubmissionLock } from '@/utils/submission';
+import { canSubmitTransactionForm, isValidTransactionAmount } from '@/features/transactions/transaction-form-rules';
 
 type TransactionFormScreenProps = {
   operation?: FinancialTransactionType;
@@ -79,6 +89,7 @@ export function TransactionFormScreen({
 }: TransactionFormScreenProps) {
   const db = useSQLiteContext();
   const { colors, scheme } = useAppTheme();
+  const { showSuccess } = useAppFeedback();
   const { preferences } = useAppPreferences();
   const [editingOperation, setEditingOperation] = useState<FinancialTransactionType | null>(
     operation ?? null,
@@ -93,7 +104,10 @@ export function TransactionFormScreen({
         ? colors.negative
         : colors.primary;
   const submissionLock = useRef<SubmissionLock>({ current: false });
+  const amountInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [existingTransaction, setExistingTransaction] = useState<TransactionHistoryRecord | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState('');
   const [destinationAccountId, setDestinationAccountId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -103,6 +117,7 @@ export function TransactionFormScreen({
   const [preselectedUnavailable, setPreselectedUnavailable] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<TransactionDraftErrors>({});
   const [amount, setAmount] = useState('');
+  const [amountFocused, setAmountFocused] = useState(false);
   const [category, setCategory] = useState<TransactionCategory | null>(null);
   const [note, setNote] = useState('');
   const [occurredAt, setOccurredAt] = useState(() => new Date());
@@ -144,6 +159,7 @@ export function TransactionFormScreen({
             throw new Error('Restore the archived account before editing this transaction.');
           }
           setEditingOperation(existingTransaction.type);
+          setExistingTransaction(existingTransaction);
           setSelectedAccountId(existingTransaction.accountId);
           setDestinationAccountId(existingTransaction.relatedAccountId ?? '');
           setAmount(formatMoneyInput(existingTransaction.amountCentavos));
@@ -199,6 +215,44 @@ export function TransactionFormScreen({
     (account) => account.id === destinationAccountId && account.id !== selectedAccountId,
   );
   const parsedAmount = parseMoneyToCentavos(amount);
+  const formDraft: FinancialTransactionDraft = {
+    type: currentOperation,
+    accountId: selectedAccountId,
+    relatedAccountId: currentOperation === 'TRANSFER' ? destinationAccountId : null,
+    amountCentavos: parsedAmount,
+    occurredAt,
+    category: currentOperation === 'TRANSFER' ? null : category,
+    note,
+  };
+  const backdated = getManilaDateKey(occurredAt) < getManilaDateKey(new Date());
+  const submitLabel = saving
+    ? 'Saving…'
+    : isEditing
+      ? 'Save changes'
+      : parsedAmount && !hideAmounts
+        ? `${currentOperation === 'ADD' ? 'Add' : currentOperation === 'SUBTRACT' ? 'Deduct' : 'Transfer'} ${formatCentavos(parsedAmount)}`
+        : config.action;
+  const saveDisabled = !canSubmitTransactionForm({
+    operation: currentOperation,
+    amount,
+    sourceAccountId: selectedAccount?.id ?? '',
+    destinationAccountId: destinationAccount?.id ?? '',
+    saving,
+  });
+  const visibleAmountError = fieldErrors.amount ?? (
+    amount.trim() && !isValidTransactionAmount(amount)
+      ? parsedAmount === 0
+        ? 'Enter an amount greater than zero.'
+        : 'Enter a valid amount with up to two decimal places.'
+      : undefined
+  );
+
+  function focusAmountInput() {
+    focusTransactionAmount(
+      () => scrollRef.current?.scrollTo({ y: 0, animated: true }),
+      () => amountInputRef.current?.focus(),
+    );
+  }
   const categoryChoices =
     currentOperation === 'ADD'
       ? ADD_CATEGORIES
@@ -261,11 +315,7 @@ export function TransactionFormScreen({
               : 'Transfer completed.';
         setSaving(false);
         router.back();
-        if (Platform.OS === 'android') {
-          ToastAndroid.show(message, ToastAndroid.SHORT);
-        } else {
-          Alert.alert('Saved', message);
-        }
+        showSuccess(message);
       } catch (saveError) {
         setError(
           saveError instanceof Error
@@ -282,20 +332,19 @@ export function TransactionFormScreen({
       style={styles.keyboard}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <AppPage
-        title={isEditing ? 'Edit transaction' : config.title}
-        subtitle={
-          isEditing
-            ? `${config.title} · the transaction type cannot be changed.`
-            : config.subtitle
+        scrollRef={scrollRef}
+        topBar={
+          <ModalHeader
+            title={isEditing ? 'Edit transaction' : config.title}
+            subtitle={
+              isEditing
+                ? `${config.title} · the transaction type cannot be changed.`
+                : config.subtitle
+            }
+            closeLabel="Cancel"
+            closeDisabled={saving}
+          />
         }>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: saving }}
-          disabled={saving}
-          onPress={() => router.back()}
-          style={[styles.cancel, saving && styles.disabled]}>
-          <Text style={[styles.cancelLabel, { color: colors.primary }]}>Cancel</Text>
-        </Pressable>
 
         {loading ? (
           <ActivityIndicator color={colors.primary} />
@@ -322,6 +371,23 @@ export function TransactionFormScreen({
               <FormError message="That account is archived or unavailable. Choose an active account instead." />
             ) : null}
 
+            <FormField label="Amount (PHP)" error={visibleAmountError}>
+              <TransactionAmountField
+                ref={amountInputRef}
+                value={amount}
+                disabled={saving}
+                error={Boolean(visibleAmountError)}
+                focused={amountFocused}
+                onBlur={() => setAmountFocused(false)}
+                onChangeText={(value) => {
+                  setAmount(value);
+                  clearFieldError('amount');
+                }}
+                onFocus={() => setAmountFocused(true)}
+                onRequestFocus={focusAmountInput}
+              />
+            </FormField>
+
             <AccountPicker
               label={currentOperation === 'ADD' ? 'Destination account' : 'Source account'}
               accounts={accounts}
@@ -341,41 +407,24 @@ export function TransactionFormScreen({
             />
 
             {currentOperation === 'TRANSFER' ? (
-              <AccountPicker
-                label="Destination account"
-                accounts={accounts.filter((account) => account.id !== selectedAccountId)}
-                selectedAccountId={destinationAccountId}
-                hideAmounts={hideAmounts}
-                error={fieldErrors.destination}
-                onSelect={(id) => {
-                  setDestinationAccountId(id);
-                  clearFieldError('destination');
-                }}
-              />
-            ) : null}
-
-            <FormField label="Amount (PHP)" error={fieldErrors.amount}>
-              <View
-                style={[
-                  styles.moneyInputWrap,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}>
-                <Text style={[styles.currencyPrefix, { color: colors.textSecondary }]}>₱</Text>
-                <TextInput
-                  accessibilityLabel="Amount in Philippine pesos"
-                  keyboardType="decimal-pad"
-                  onChangeText={(value) => {
-                    setAmount(value);
-                    clearFieldError('amount');
+              <>
+                <View accessibilityLabel="Transfer from source to destination" style={styles.transferDirection}>
+                  <AppIcon name="transfer" color={colors.transfer} size={18} />
+                  <Text style={[styles.transferDirectionText, { color: colors.textSecondary }]}>Move to</Text>
+                </View>
+                <AccountPicker
+                  label="Destination account"
+                  accounts={accounts.filter((account) => account.id !== selectedAccountId)}
+                  selectedAccountId={destinationAccountId}
+                  hideAmounts={hideAmounts}
+                  error={fieldErrors.destination}
+                  onSelect={(id) => {
+                    setDestinationAccountId(id);
+                    clearFieldError('destination');
                   }}
-                  placeholder="0.00"
-                  placeholderTextColor={colors.textSecondary}
-                  returnKeyType="done"
-                  style={[styles.moneyInput, { color: colors.text }]}
-                  value={amount}
                 />
-              </View>
-            </FormField>
+              </>
+            ) : null}
 
             {currentOperation !== 'TRANSFER' ? (
               <ChoiceGroup label="Category (optional)" error={fieldErrors.category}>
@@ -415,6 +464,9 @@ export function TransactionFormScreen({
                   onPress={() => setPickerMode('time')}
                 />
               </View>
+              {backdated ? (
+                <Text style={[styles.backdatedLabel, { color: colors.textSecondary }]}>Backdated · reports use this effective date</Text>
+              ) : null}
               {pickerMode ? (
                 <View style={styles.picker}>
                   <DateTimePicker
@@ -461,12 +513,13 @@ export function TransactionFormScreen({
 
             {isEditing ? (
               <Text style={[styles.editNotice, { color: colors.textSecondary }]}>
-                Saving recalculates the affected account histories and monthly reports. Changes
-                that would create a negative historical balance are rejected.
+                {existingTransaction?.type === 'TRANSFER'
+                  ? `Original: ${existingTransaction.accountName ?? 'Account unavailable'} → ${existingTransaction.relatedAccountName ?? 'Account unavailable'}`
+                  : `Original account: ${existingTransaction?.accountName ?? 'Account unavailable'}`}
+                {` · ${formatVisibleCentavos(existingTransaction?.amountCentavos ?? 0, hideAmounts)}`}. Saving replaces the original transaction and recalculates affected histories.
               </Text>
-            ) : (
-              <>
-                {preferences.hideBalances ? (
+            ) : null}
+            {preferences.hideBalances ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ selected: revealBalances }}
@@ -478,16 +531,17 @@ export function TransactionFormScreen({
                         : 'Show balances for this entry'}
                     </Text>
                   </Pressable>
-                ) : null}
+            ) : null}
                 <TransactionPreview
                   operation={currentOperation}
                   amountCentavos={parsedAmount}
                   account={selectedAccount}
                   destinationAccount={destinationAccount}
                   hideAmounts={hideAmounts}
+                  draft={formDraft}
+                  existingTransaction={existingTransaction}
+                  onAmountFocus={focusAmountInput}
                 />
-              </>
-            )}
 
             <FormField label="Notes (optional)" error={fieldErrors.note}>
               <TextInput
@@ -511,7 +565,7 @@ export function TransactionFormScreen({
 
             {error ? <FormError message={error} /> : null}
             <ActionButton
-              label={saving ? 'Saving…' : isEditing ? 'Save changes' : config.action}
+              label={submitLabel}
               icon={
                 currentOperation === 'ADD'
                   ? 'add'
@@ -521,8 +575,9 @@ export function TransactionFormScreen({
               }
               emphasis
               tone={config.tone}
+              mutedWhenDisabled
               comingSoon={false}
-              disabled={saving}
+              disabled={saveDisabled}
               onPress={() => void submitTransaction()}
             />
           </View>
@@ -592,46 +647,84 @@ function AccountPicker({
   onSelect: (id: string) => void;
 }) {
   const { colors } = useAppTheme();
+  const [visible, setVisible] = useState(false);
+  const selectedAccount = accounts.find((account) => account.id === selectedAccountId);
 
   return (
     <View style={styles.field}>
       <Text style={[styles.fieldLabel, { color: colors.text }]}>{label}</Text>
-      <View style={styles.accountChoices}>
-        {accounts.map((account) => {
-          const selected = account.id === selectedAccountId;
-          return (
-            <Pressable
-              key={account.id}
-              accessibilityRole="radio"
-              accessibilityLabel={`${account.name}, ${
-                hideAmounts
-                  ? 'balance hidden'
-                  : `balance ${formatVisibleCentavos(account.balanceCentavos, false)}`
-              }`}
-              accessibilityState={{ selected }}
-              onPress={() => onSelect(account.id)}
-              style={[
-                styles.accountChoice,
-                {
-                  backgroundColor: selected ? colors.mutedSurface : colors.surface,
-                  borderColor: selected ? colors.primary : colors.border,
-                },
-              ]}>
-              <View style={styles.accountChoiceContent}>
-                <Text style={[styles.accountName, { color: colors.text }]} numberOfLines={1}>
-                  {account.name}
-                </Text>
-                <Text style={[styles.accountBalance, { color: colors.textSecondary }]}>
-                  {formatVisibleCentavos(account.balanceCentavos, hideAmounts)}
-                </Text>
-              </View>
-              {selected ? (
-                <Text style={[styles.selectedText, { color: colors.primary }]}>Selected</Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}: ${selectedAccount?.name ?? 'Choose an account'}${hideAmounts ? ', balance hidden' : selectedAccount ? `, ${formatVisibleCentavos(selectedAccount.balanceCentavos, false)}` : ''}`}
+        accessibilityHint="Opens active account choices"
+        onPress={() => setVisible(true)}
+        style={({ pressed }) => [
+          styles.selectedAccount,
+          {
+            backgroundColor: colors.surface,
+            borderColor: error ? colors.negative : colors.border,
+            opacity: pressed ? 0.8 : 1,
+          },
+        ]}>
+        <View style={[styles.accountIcon, { backgroundColor: selectedAccount?.color ?? colors.mutedSurface }]}>
+          <AppIcon name={selectedAccount?.icon ?? 'wallet'} color={colors.onPrimary} size={20} />
+        </View>
+        <View style={styles.accountChoiceContent}>
+          <Text style={[styles.accountName, { color: colors.text }]} numberOfLines={2}>
+            {selectedAccount?.name ?? 'Choose an account'}
+          </Text>
+          {selectedAccount ? (
+            <Text style={[styles.accountBalance, { color: colors.textSecondary }]} numberOfLines={2}>
+              {ACCOUNT_TYPE_LABELS[selectedAccount.accountType]} · {selectedAccount.classification === 'CURRENT' ? 'Current' : 'Savings'} · {formatVisibleCentavos(selectedAccount.balanceCentavos, hideAmounts)}
+            </Text>
+          ) : null}
+        </View>
+        <AppIcon name="chevronDown" color={colors.textSecondary} size={20} />
+      </Pressable>
+      <Modal animationType="slide" onRequestClose={() => setVisible(false)} transparent={false} visible={visible}>
+        <View style={[styles.accountModal, { backgroundColor: colors.background }]}>
+          <ModalHeader title={`Choose ${label.toLowerCase()}`} closeLabel="Cancel" onClose={() => setVisible(false)} />
+          <FlatList
+            contentContainerStyle={styles.accountModalList}
+            data={accounts}
+            keyExtractor={(account) => account.id}
+            renderItem={({ item: account }) => {
+              const selected = account.id === selectedAccountId;
+              const balanceLabel = hideAmounts ? 'Balance hidden' : formatVisibleCentavos(account.balanceCentavos, false);
+              return (
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${account.name}, ${ACCOUNT_TYPE_LABELS[account.accountType]}, ${account.classification === 'CURRENT' ? 'Current' : 'Savings'}, ${balanceLabel}`}
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    onSelect(account.id);
+                    setVisible(false);
+                  }}
+                  style={({ pressed }) => [styles.accountChoice, {
+                    backgroundColor: selected ? colors.mutedSurface : colors.surface,
+                    borderColor: selected ? colors.primary : colors.border,
+                    opacity: pressed ? 0.8 : 1,
+                  }]}>
+                  <View style={[styles.accountIcon, { backgroundColor: account.color }]}>
+                    <AppIcon name={account.icon ?? 'wallet'} color={colors.onPrimary} size={20} />
+                  </View>
+                  <View style={styles.accountChoiceContent}>
+                    <Text style={[styles.accountName, { color: colors.text }]}>{account.name}</Text>
+                    <Text style={[styles.accountBalance, { color: colors.textSecondary }]}>
+                      {ACCOUNT_TYPE_LABELS[account.accountType]} · {account.classification === 'CURRENT' ? 'Current' : 'Savings'}
+                    </Text>
+                    <Text style={[styles.accountBalance, { color: colors.textSecondary }]}>{balanceLabel}</Text>
+                  </View>
+                  {selected ? <AppIcon name="check" color={colors.primary} size={20} /> : null}
+                </Pressable>
+              );
+            }}
+            windowSize={5}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+          />
+        </View>
+      </Modal>
       {error ? <FieldError message={error} /> : null}
     </View>
   );
@@ -643,23 +736,28 @@ function TransactionPreview({
   account,
   destinationAccount,
   hideAmounts,
+  draft,
+  existingTransaction,
+  onAmountFocus,
 }: {
   operation: FinancialTransactionType;
   amountCentavos: number | null;
   account?: Account;
   destinationAccount?: Account;
   hideAmounts: boolean;
+  draft: FinancialTransactionDraft;
+  existingTransaction: TransactionHistoryRecord | null;
+  onAmountFocus: () => void;
 }) {
   const { colors } = useAppTheme();
   const hasAmount = amountCentavos !== null && amountCentavos > 0;
-  const result = (balance: number, addition: number) => {
-    const next = balance + addition;
-    return Number.isSafeInteger(next)
-      ? formatVisibleCentavos(next, hideAmounts)
-      : hideAmounts
-        ? 'Hidden'
-        : 'Exceeds supported limit';
+  const projected = (account?: Account) => {
+    if (!account || !hasAmount) return account?.balanceCentavos ?? null;
+    return projectTransactionBalance(account.balanceCentavos, account.id, draft, existingTransaction);
   };
+  const sourceAfter = projected(account);
+  const destinationAfter = projected(destinationAccount);
+  const insufficient = (current?: number | null) => current !== null && current !== undefined && current < 0;
 
   return (
     <View
@@ -677,17 +775,16 @@ function TransactionPreview({
           />
           <PreviewLine
             label="Transfer amount"
-            value={hasAmount ? formatVisibleCentavos(amountCentavos, hideAmounts) : 'Enter an amount'}
+            value={hasAmount ? formatVisibleCentavos(amountCentavos, hideAmounts) : '—'}
             detail="Moved between your accounts"
           />
+          {!hasAmount ? (
+            <AmountEntryPrompt onPress={onAmountFocus} />
+          ) : null}
           <PreviewLine
             label="Source after transfer"
             value={
-              account && hasAmount
-                ? result(account.balanceCentavos, -amountCentavos)
-                : account
-                  ? formatVisibleCentavos(account.balanceCentavos, hideAmounts)
-                  : '—'
+              account && sourceAfter !== null ? formatVisibleCentavos(sourceAfter, hideAmounts) : account ? 'Exceeds supported limit' : '—'
             }
             detail="Balance after transfer"
           />
@@ -703,17 +800,14 @@ function TransactionPreview({
           <PreviewLine
             label="Destination after transfer"
             value={
-              destinationAccount && hasAmount
-                ? result(destinationAccount.balanceCentavos, amountCentavos)
-                : destinationAccount
-                  ? formatVisibleCentavos(destinationAccount.balanceCentavos, hideAmounts)
-                  : '—'
+              destinationAccount && destinationAfter !== null ? formatVisibleCentavos(destinationAfter, hideAmounts) : destinationAccount ? 'Exceeds supported limit' : '—'
             }
             detail="Balance after transfer"
           />
           <Text style={[styles.previewHint, { color: colors.textSecondary }]}>
-            Overall balance change: ₱0.00
+            Overall balance change: {hideAmounts ? 'Hidden' : '₱0.00'}
           </Text>
+          {insufficient(sourceAfter) ? <Text style={[styles.insufficient, { color: colors.negative }]}>Insufficient source balance. The transfer will be rejected if it breaks balance safeguards.</Text> : null}
         </>
       ) : (
         <>
@@ -724,7 +818,7 @@ function TransactionPreview({
           />
           <PreviewLine
             label={operation === 'ADD' ? 'Amount to add' : 'Amount to deduct'}
-            value={hasAmount ? formatVisibleCentavos(amountCentavos, hideAmounts) : 'Enter an amount'}
+            value={hasAmount ? formatVisibleCentavos(amountCentavos, hideAmounts) : '—'}
             detail="This transaction"
           />
           {hasAmount ? (
@@ -732,21 +826,48 @@ function TransactionPreview({
               label={operation === 'ADD' ? 'Balance after addition' : 'Balance after deduction'}
               value={
                 account
-                  ? result(
-                      account.balanceCentavos,
-                      operation === 'ADD' ? amountCentavos : -amountCentavos,
-                    )
+                  ? sourceAfter === null ? 'Exceeds supported limit' : formatVisibleCentavos(sourceAfter, hideAmounts)
                   : '—'
               }
               detail={operation === 'ADD' ? 'After adding this amount' : 'After subtracting this amount'}
             />
           ) : (
-            <Text style={[styles.previewHint, { color: colors.textSecondary }]}>
-              Enter an amount to preview the resulting balance.
-            </Text>
+            <AmountEntryPrompt onPress={onAmountFocus} />
           )}
         </>
       )}
+      {operation !== 'TRANSFER' && insufficient(sourceAfter) ? (
+        <Text style={[styles.insufficient, { color: colors.negative }]}>This would make the account balance negative. The transaction will be rejected if it violates financial safeguards.</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function AmountEntryPrompt({ onPress }: { onPress: () => void }) {
+  const { colors } = useAppTheme();
+  return (
+    <View style={styles.amountPromptGroup}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Enter transaction amount"
+        accessibilityHint="Opens the numeric keyboard and focuses the amount field"
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.amountPromptButton,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            opacity: pressed ? 0.78 : 1,
+          },
+        ]}>
+        <AppIcon name="edit" color={colors.accentText} size={18} />
+        <Text adjustsFontSizeToFit minimumFontScale={0.9} style={[styles.amountPromptLabel, { color: colors.accentText }]}>
+          Enter an amount
+        </Text>
+      </Pressable>
+      <Text style={[styles.amountPromptHint, { color: colors.textSecondary }]}>
+        The balance preview updates as you enter the amount.
+      </Text>
     </View>
   );
 }
@@ -761,16 +882,21 @@ function PreviewLine({
   detail: string;
 }) {
   const { colors } = useAppTheme();
+  const amountText = (
+    <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.previewAmount, { color: colors.text }]}>
+      {value}
+    </Text>
+  );
 
   return (
     <View style={styles.previewLine}>
       <View style={styles.previewDescription}>
-        <Text style={[styles.previewLabel, { color: colors.text }]} numberOfLines={1}>
+        <Text style={[styles.previewLabel, { color: colors.text }]} numberOfLines={2}>
           {label}
         </Text>
         <Text style={[styles.previewHint, { color: colors.textSecondary }]}>{detail}</Text>
       </View>
-      <Text style={[styles.previewAmount, { color: colors.text }]}>{value}</Text>
+      {amountText}
     </View>
   );
 }
@@ -919,6 +1045,33 @@ const styles = StyleSheet.create({
   accountChoices: {
     gap: Spacing.xs,
   },
+  selectedAccount: {
+    minHeight: 64,
+    borderWidth: 1,
+    borderRadius: BorderRadius.small,
+    padding: Spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  accountIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: BorderRadius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  accountModal: {
+    flex: 1,
+  },
+  accountModalList: {
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
   accountChoice: {
     minHeight: 56,
     borderWidth: 1,
@@ -943,33 +1096,13 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     fontWeight: '600',
   },
-  moneyInputWrap: {
-    minHeight: 72,
-    borderWidth: 1,
-    borderRadius: BorderRadius.medium,
-    paddingHorizontal: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  currencyPrefix: {
-    fontSize: 26,
-    fontWeight: '600',
-  },
-  moneyInput: {
-    flex: 1,
-    fontSize: 30,
-    lineHeight: 38,
-    fontWeight: '700',
-    paddingVertical: Spacing.xs,
-  },
   choiceOptions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.xs,
   },
   choice: {
-    minHeight: 40,
+    minHeight: 44,
     borderWidth: 1,
     borderRadius: BorderRadius.pill,
     paddingHorizontal: Spacing.md,
@@ -985,7 +1118,7 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   dateButton: {
-    minHeight: 54,
+    minHeight: 56,
     flex: 1,
     borderWidth: 1,
     borderRadius: BorderRadius.small,
@@ -1009,6 +1142,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
   },
   transferNote: {
+    ...Typography.caption,
+  },
+  transferDirection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingLeft: Spacing.md,
+    minHeight: 24,
+  },
+  transferDirectionText: {
+    ...Typography.caption,
+  },
+  backdatedLabel: {
     ...Typography.caption,
   },
   visibilityToggle: {
@@ -1049,9 +1195,34 @@ const styles = StyleSheet.create({
   previewHint: {
     ...Typography.caption,
   },
+  amountPromptGroup: {
+    gap: Spacing.xxs,
+  },
+  amountPromptButton: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: BorderRadius.small,
+    paddingHorizontal: Spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+  },
+  amountPromptLabel: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '600',
+  },
+  amountPromptHint: {
+    ...Typography.caption,
+  },
   previewAmount: {
     ...Typography.bodyEmphasis,
+    maxWidth: '48%',
     flexShrink: 0,
+  },
+  insufficient: {
+    ...Typography.caption,
   },
   noteInput: {
     minHeight: 84,

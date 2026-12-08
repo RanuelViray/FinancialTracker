@@ -1,6 +1,10 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-export const DATABASE_NAME = 'financialtracker.db';
+import { isDevelopmentVariant } from '@/utils/app-variant';
+
+export const DATABASE_NAME = isDevelopmentVariant()
+  ? 'financialtracker-dev.db'
+  : 'financialtracker.db';
 export const DATABASE_VERSION = 4;
 
 export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {

@@ -1,14 +1,29 @@
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { AppIcon, type AppIconName } from '@/components/AppIcon';
-import { BorderRadius, Dimensions, Spacing, Typography } from '@/constants/theme';
+import {
+  AnimationDuration,
+  BorderRadius,
+  Dimensions,
+  Spacing,
+  Typography,
+} from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
 
 type ActionButtonProps = {
   label: string;
   icon: AppIconName;
+  accessibilityLabel?: string;
   emphasis?: boolean;
   stacked?: boolean;
+  equalStacked?: boolean;
+  mutedWhenDisabled?: boolean;
   onPress?: () => void;
   comingSoon?: boolean;
   disabled?: boolean;
@@ -18,24 +33,73 @@ type ActionButtonProps = {
 export function ActionButton({
   label,
   icon,
+  accessibilityLabel,
   emphasis = false,
   stacked = false,
+  equalStacked = false,
+  mutedWhenDisabled = false,
   onPress,
   comingSoon = onPress === undefined,
   disabled = false,
   tone = 'primary',
 }: ActionButtonProps) {
   const { colors } = useAppTheme();
-  const accentColor =
+  const reducedMotion = useReducedMotion();
+  const scale = useSharedValue(1);
+
+  const accentForeground =
     tone === 'positive'
       ? colors.positive
       : tone === 'negative'
         ? colors.negative
         : tone === 'neutral'
-          ? colors.textSecondary
+          ? colors.text
+        : colors.accentText;
+
+  const solidBackground =
+    tone === 'positive'
+      ? colors.positive
+      : tone === 'negative'
+        ? colors.negative
+        : tone === 'neutral'
+          ? colors.elevatedSurface
           : colors.primary;
-  const foreground = emphasis ? '#FFFFFF' : accentColor;
-  const background = emphasis ? accentColor : colors.surface;
+
+  const solidForeground =
+    tone === 'positive'
+      ? colors.onPositive
+      : tone === 'negative'
+        ? colors.onNegative
+        : tone === 'neutral'
+          ? colors.text
+          : colors.onPrimary;
+
+  const softBackground =
+    tone === 'positive'
+      ? colors.positiveSoft
+      : tone === 'negative'
+        ? colors.negativeSoft
+        : tone === 'neutral'
+          ? colors.surfaceSubtle
+          : colors.surface;
+
+  const borderColor = emphasis
+    ? solidBackground
+    : tone === 'positive'
+      ? colors.positiveSoft
+      : tone === 'negative'
+        ? colors.negativeSoft
+        : colors.border;
+
+  const foreground = emphasis ? solidForeground : accentForeground;
+  const background = emphasis ? solidBackground : softBackground;
+  const displayedForeground = disabled && mutedWhenDisabled ? colors.textSecondary : foreground;
+  const displayedBackground = disabled && mutedWhenDisabled ? colors.surfaceSubtle : background;
+  const displayedBorder = disabled && mutedWhenDisabled ? colors.border : borderColor;
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
   function showUnavailableMessage() {
     Alert.alert(
@@ -44,45 +108,76 @@ export function ActionButton({
     );
   }
 
+  function handlePressIn() {
+    if (disabled || reducedMotion) {
+      return;
+    }
+    scale.set(withTiming(0.98, { duration: AnimationDuration.quick }));
+  }
+
+  function handlePressOut() {
+    if (reducedMotion) {
+      scale.set(1);
+      return;
+    }
+    scale.set(withTiming(1, { duration: AnimationDuration.quick }));
+  }
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={comingSoon ? `${label}, coming soon` : label}
-      accessibilityHint={
-        comingSoon ? 'This action is a placeholder and will not change your finances.' : undefined
-      }
-      accessibilityState={disabled ? { disabled: true } : undefined}
-      disabled={disabled}
-      onPress={onPress ?? showUnavailableMessage}
-      style={({ pressed }) => [
-        styles.button,
-        stacked && styles.stackedButton,
-        {
-          backgroundColor: background,
-          borderColor: emphasis ? accentColor : tone === 'primary' ? colors.border : accentColor,
-          opacity: disabled ? 0.5 : pressed ? 0.78 : 1,
-        },
-      ]}>
-      <View style={[styles.content, stacked && styles.stackedContent]}>
-        <AppIcon name={icon} color={foreground} size={18} />
-        <Text style={[styles.label, stacked && styles.stackedLabel, { color: foreground }]}>
-          {label}
-        </Text>
-      </View>
-      {comingSoon ? (
-        <Text style={[styles.comingSoon, stacked && styles.stackedLabel, { color: foreground }]}>
-          Soon
-        </Text>
-      ) : null}
-    </Pressable>
+    <Animated.View style={[styles.wrapper, equalStacked && styles.equalStackedWrapper, animatedStyle]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={comingSoon ? `${accessibilityLabel ?? label}, coming soon` : accessibilityLabel ?? label}
+        accessibilityHint={
+          comingSoon
+            ? 'This action is a placeholder and will not change your finances.'
+            : undefined
+        }
+        accessibilityState={disabled ? { disabled: true } : undefined}
+        disabled={disabled}
+        onPress={onPress ?? showUnavailableMessage}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        style={({ pressed }) => [
+          styles.button,
+          stacked && styles.stackedButton,
+          equalStacked && styles.equalStackedButton,
+          {
+            backgroundColor: displayedBackground,
+            borderColor: displayedBorder,
+            opacity: disabled ? (mutedWhenDisabled ? 1 : 0.5) : pressed ? 0.84 : 1,
+          },
+        ]}>
+        <View style={[styles.content, stacked && styles.stackedContent, equalStacked && styles.equalStackedContent]}>
+          <AppIcon name={icon} color={displayedForeground} size={stacked ? 20 : 18} />
+          <Text
+            adjustsFontSizeToFit
+            minimumFontScale={equalStacked ? 0.85 : 0.72}
+            numberOfLines={stacked ? 2 : 1}
+            style={[styles.label, stacked && styles.stackedLabel, equalStacked && styles.equalStackedLabel, { color: displayedForeground }]}>
+            {label}
+          </Text>
+        </View>
+        {comingSoon ? (
+          <Text style={[styles.comingSoon, stacked && styles.stackedLabel, { color: foreground }]}>
+            Soon
+          </Text>
+        ) : null}
+      </Pressable>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  button: {
-    minHeight: Dimensions.buttonHeight,
+  wrapper: {
     flexGrow: 1,
     flexBasis: 0,
+  },
+  equalStackedWrapper: {
+    alignItems: 'stretch',
+  },
+  button: {
+    minHeight: Dimensions.buttonHeight,
     borderWidth: 1,
     borderRadius: BorderRadius.medium,
     paddingHorizontal: Spacing.sm,
@@ -91,8 +186,15 @@ const styles = StyleSheet.create({
     gap: Spacing.xxs,
   },
   stackedButton: {
-    minHeight: 88,
+    minHeight: 78,
     paddingHorizontal: Spacing.xs,
+    paddingVertical: Spacing.sm,
+  },
+  equalStackedButton: {
+    height: 92,
+    minHeight: 92,
+    alignSelf: 'stretch',
+    justifyContent: 'center',
   },
   content: {
     alignItems: 'center',
@@ -102,15 +204,31 @@ const styles = StyleSheet.create({
   },
   stackedContent: {
     flexDirection: 'column',
+    gap: 6,
+  },
+  equalStackedContent: {
+    flex: 1,
+    width: '100%',
+    justifyContent: 'center',
     gap: Spacing.xxs,
   },
   label: {
     ...Typography.bodyEmphasis,
-    fontSize: 13,
+    fontSize: 14,
+    lineHeight: 19,
   },
   stackedLabel: {
+    fontSize: 13,
+    lineHeight: 17,
     textAlign: 'center',
     maxWidth: '100%',
+  },
+  equalStackedLabel: {
+    width: '100%',
+    minHeight: 34,
+    lineHeight: 17,
+    textAlign: 'center',
+    textAlignVertical: 'center',
   },
   comingSoon: {
     ...Typography.caption,

@@ -4,11 +4,12 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { AccountListItem } from '@/components/AccountListItem';
 import { ActionButton } from '@/components/ActionButton';
+import { AppIcon } from '@/components/AppIcon';
 import { AppPage } from '@/components/AppPage';
 import { EmptyState } from '@/components/EmptyState';
 import { RecentTransactionList } from '@/components/RecentTransactionList';
 import { SectionHeading } from '@/components/SectionHeading';
-import { BorderRadius, Dimensions, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Brand, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { useFinanceSnapshot } from '@/hooks/use-finance-snapshot';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
@@ -52,29 +53,34 @@ export function HomeScreen() {
   }
 
   return (
-    <AppPage title="Home" subtitle="Your finances at a glance.">
+    <AppPage title="Home" subtitle={Brand.tagline}>
       <View style={[styles.balancePanel, { backgroundColor: colors.primary }]}>
         <View style={styles.balanceHeading}>
-          <Text style={styles.balanceLabel}>TOTAL BALANCE</Text>
+          <Text style={[styles.balanceLabel, { color: colors.onPrimary }]}>TOTAL BALANCE</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={balancesHidden ? 'Show balances' : 'Hide balances'}
+            accessibilityLabel={balancesHidden ? 'Show financial balances' : 'Hide financial balances'}
             accessibilityState={{ selected: balancesHidden }}
             onPress={() => void toggleBalanceVisibility()}
             hitSlop={8}
             style={styles.visibilityButton}>
-            <Text style={styles.visibilityLabel}>{balancesHidden ? 'Show' : 'Hide'}</Text>
+            <AppIcon
+              name={balancesHidden ? 'eye' : 'eyeOff'}
+              color={colors.onPrimary}
+              size={20}
+            />
           </Pressable>
         </View>
         {error ? (
           <Text style={styles.balanceNote}>Unavailable</Text>
         ) : loading ? (
-          <ActivityIndicator color="#FFFFFF" />
+          <ActivityIndicator color={colors.onPrimary} />
         ) : (
           <Text
             numberOfLines={1}
             adjustsFontSizeToFit
-            style={styles.balanceAmount}
+            minimumFontScale={0.72}
+            style={[styles.balanceAmount, { color: colors.onPrimary }]}
             accessibilityLabel={
               balancesHidden
                 ? 'Total balance hidden'
@@ -83,7 +89,7 @@ export function HomeScreen() {
             {formatVisibleCentavos(summary.overallCentavos, balancesHidden)}
           </Text>
         )}
-        <Text style={styles.balanceNote}>Across all active accounts</Text>
+        <Text style={[styles.balanceNote, { color: colors.onPrimary }]}>Across all active accounts</Text>
       </View>
       {preferenceError ? (
         <Text accessibilityRole="alert" style={[styles.error, { color: colors.negative }]}>
@@ -93,26 +99,32 @@ export function HomeScreen() {
 
       <View style={styles.actions}>
         <ActionButton
-          label="Add money"
+          label="Add"
+          accessibilityLabel="Add money"
           icon="add"
           emphasis
           stacked
+          equalStacked
           tone="positive"
           comingSoon={false}
           onPress={() => router.push('/transaction/add')}
         />
         <ActionButton
-          label="Subtract money"
+          label="Subtract"
+          accessibilityLabel="Subtract money"
           icon="remove"
           stacked
+          equalStacked
           tone="negative"
           comingSoon={false}
           onPress={() => router.push('/transaction/subtract')}
         />
         <ActionButton
           label="Transfer"
+          accessibilityLabel="Transfer money between accounts"
           icon="transfer"
           stacked
+          equalStacked
           tone="neutral"
           comingSoon={false}
           onPress={() => router.push('/transaction/transfer')}
@@ -123,25 +135,23 @@ export function HomeScreen() {
 
       <View style={styles.section}>
         <SectionHeading title="Balance breakdown" detail="PHP" />
-        <View
-          style={[
-            styles.breakdown,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}>
+        <View style={[styles.breakdown, { borderColor: colors.divider }]}>
           <BalanceLine
             label="Current funds"
+            markerColor={colors.primaryAccent}
             centavos={summary.currentCentavos}
             unavailable={Boolean(error)}
             hidden={balancesHidden}
           />
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
           <BalanceLine
             label="Savings"
+            markerColor={colors.transfer}
             centavos={summary.savingsCentavos}
             unavailable={Boolean(error)}
             hidden={balancesHidden}
           />
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
           <BalanceLine
             label="Physical cash"
             centavos={summary.physicalCashCentavos}
@@ -149,6 +159,9 @@ export function HomeScreen() {
             hidden={balancesHidden}
           />
         </View>
+        <Text style={[styles.breakdownNote, { color: colors.textSecondary }]}>
+          Physical cash is included in Current funds.
+        </Text>
         {!balancesHidden && summary.overallCentavos > 0 ? (
           <View
             accessibilityLabel={`Current funds ${Math.round(currentShare)} percent, savings ${Math.round(savingsShare)} percent`}
@@ -171,44 +184,8 @@ export function HomeScreen() {
       </View>
 
       <View style={styles.section}>
-        <SectionHeading title="This month" detail={monthLabel} />
-        <View
-          style={[
-            styles.monthlySummary,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}>
-          <BalanceLine
-            label="Money added"
-            centavos={monthlySummary.moneyAddedCentavos}
-            hidden={balancesHidden}
-            unavailable={Boolean(error)}
-          />
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <BalanceLine
-            label="Money spent"
-            centavos={monthlySummary.moneyDeductedCentavos}
-            hidden={balancesHidden}
-            unavailable={Boolean(error)}
-          />
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <SectionHeading title="Recent transactions" detail="Last 5" />
-        {loading ? (
-          <ActivityIndicator color={colors.primary} />
-        ) : error ? (
-          <Text style={[styles.error, { color: colors.negative }]}>
-            Recent activity could not be loaded.
-          </Text>
-        ) : (
-          <RecentTransactionList transactions={recentTransactions} />
-        )}
-      </View>
-
-      <View style={styles.section}>
         <SectionHeading
-          title="Your accounts"
+          title="Accounts"
           detail={
             error
               ? 'Unavailable'
@@ -229,7 +206,7 @@ export function HomeScreen() {
           />
         ) : (
           <View style={styles.accountList}>
-            {accounts.map((account) => (
+            {accounts.slice(0, 3).map((account) => (
               <AccountListItem
                 key={account.id}
                 account={account}
@@ -249,6 +226,40 @@ export function HomeScreen() {
           </View>
         )}
       </View>
+
+      <View style={styles.section}>
+        <SectionHeading title="This month" detail={monthLabel} />
+        <View style={[styles.monthlySummary, { borderColor: colors.divider }]}>
+          <BalanceLine
+            label="Money added"
+            amountColor={colors.positive}
+            centavos={monthlySummary.moneyAddedCentavos}
+            hidden={balancesHidden}
+            unavailable={Boolean(error)}
+          />
+          <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+          <BalanceLine
+            label="Money spent"
+            amountColor={colors.negative}
+            centavos={monthlySummary.moneyDeductedCentavos}
+            hidden={balancesHidden}
+            unavailable={Boolean(error)}
+          />
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <SectionHeading title="Recent transactions" detail="Last 5" />
+        {loading ? (
+          <ActivityIndicator color={colors.accentText} />
+        ) : error ? (
+          <Text style={[styles.error, { color: colors.negative }]}>
+            Recent activity could not be loaded.
+          </Text>
+        ) : (
+          <RecentTransactionList transactions={recentTransactions} />
+        )}
+      </View>
     </AppPage>
   );
 }
@@ -258,20 +269,31 @@ function BalanceLine({
   centavos,
   unavailable = false,
   hidden = false,
+  markerColor,
+  amountColor,
 }: {
   label: string;
   centavos: number;
   unavailable?: boolean;
   hidden?: boolean;
+  markerColor?: string;
+  amountColor?: string;
 }) {
   const { colors } = useAppTheme();
 
   return (
     <View style={styles.balanceLine}>
-      <Text style={[styles.lineLabel, { color: colors.textSecondary }]}>{label}</Text>
+      <View style={styles.lineLabelWrap}>
+        {markerColor ? <View style={[styles.balanceMarker, { backgroundColor: markerColor }]} /> : null}
+        <Text style={[styles.lineLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+          {label}
+        </Text>
+      </View>
       <Text
         numberOfLines={1}
-        style={[styles.lineAmount, { color: colors.text }]}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+        style={[styles.lineAmount, { color: amountColor ?? colors.text }]}
         accessibilityLabel={hidden ? `${label}, amount hidden` : undefined}>
         {unavailable ? 'Unavailable' : formatVisibleCentavos(centavos, hidden)}
       </Text>
@@ -297,7 +319,6 @@ const styles = StyleSheet.create({
   },
   balanceLabel: {
     ...Typography.caption,
-    color: '#D1FAE5',
     letterSpacing: 0.8,
   },
   balanceHeading: {
@@ -306,24 +327,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   visibilityButton: {
+    minWidth: Dimensions.touchTarget,
     minHeight: Dimensions.touchTarget,
     justifyContent: 'center',
+    alignItems: 'center',
     paddingHorizontal: Spacing.xs,
-  },
-  visibilityLabel: {
-    ...Typography.caption,
-    color: '#FFFFFF',
-    fontWeight: '600',
   },
   balanceAmount: {
     ...Typography.amount,
-    color: '#FFFFFF',
-    fontSize: 36,
     flexShrink: 1,
   },
   balanceNote: {
     ...Typography.body,
-    color: '#E5F5EA',
   },
   actions: {
     flexDirection: 'row',
@@ -333,14 +348,15 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   breakdown: {
-    borderWidth: 1,
-    borderRadius: BorderRadius.medium,
-    paddingHorizontal: Spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  breakdownNote: {
+    ...Typography.caption,
   },
   monthlySummary: {
-    borderWidth: 1,
-    borderRadius: BorderRadius.medium,
-    paddingHorizontal: Spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   compositionTrack: {
     height: 8,
@@ -361,11 +377,24 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.md,
   },
+  lineLabelWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  balanceMarker: {
+    width: 8,
+    height: 8,
+    borderRadius: BorderRadius.pill,
+  },
   divider: {
     height: StyleSheet.hairlineWidth,
   },
   lineLabel: {
     ...Typography.body,
+    flexShrink: 1,
   },
   lineAmount: {
     ...Typography.bodyEmphasis,

@@ -2,6 +2,7 @@ import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
 import { derivePinHash, PIN_DERIVATION_ITERATIONS } from '@/services/pin-derivation';
+import { isDevelopmentVariant } from '@/utils/app-variant';
 import {
   measurePinStage,
   pinPerformanceNow,
@@ -9,8 +10,13 @@ import {
   withPinDeadline,
 } from '@/utils/pin-performance';
 
-const PIN_STORAGE_KEY_V1 = 'financialtracker.local-pin.v1';
-const PIN_STORAGE_KEY_V2 = 'financialtracker.local-pin.v2';
+const IS_DEV_VARIANT = isDevelopmentVariant();
+const PIN_STORAGE_KEY_V1 = IS_DEV_VARIANT
+  ? 'financialtracker.dev.local-pin.v1'
+  : 'financialtracker.local-pin.v1';
+const PIN_STORAGE_KEY_V2 = IS_DEV_VARIANT
+  ? 'financialtracker.dev.local-pin.v2'
+  : 'financialtracker.local-pin.v2';
 const MAX_PIN_FAILURES_BEFORE_DELAY = 5;
 const INITIAL_RETRY_DELAY_MS = 30_000;
 const MAX_RETRY_DELAY_MS = 30 * 60_000;
@@ -344,7 +350,7 @@ export async function verifyLocalPin(
 
   return withPinDeadline(
     operation,
-    'PIN verification exceeded 15 seconds and is still finishing. Do not retry until it completes. For fast verification, use a FinancialTracker development build instead of Expo Go.',
+    'PIN verification exceeded 15 seconds and is still finishing. Do not retry until it completes. For fast verification, use a Ranpon DEV build instead of Expo Go.',
     PIN_VERIFICATION_TIMEOUT_MS,
   );
 }

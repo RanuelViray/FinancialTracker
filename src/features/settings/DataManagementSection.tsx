@@ -16,9 +16,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
+import { AppIcon } from '@/components/AppIcon';
+import { ModalHeader } from '@/components/ModalHeader';
 import { PinPad } from '@/components/PinPad';
 import { BorderRadius, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { useAppFeedback } from '@/providers/app-feedback-provider';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
 import { getAccounts } from '@/repositories/account-repository';
 import {
@@ -34,6 +37,7 @@ import {
   verifyFinancialDataIntegrity,
 } from '@/services/financial-data-maintenance';
 import type { Account } from '@/types/finance';
+import { formatVisibleCentavos } from '@/utils/privacy';
 import {
   formatManilaMonth,
   getCurrentManilaMonth,
@@ -67,7 +71,9 @@ function shortDate(value: string): string {
 export function DataManagementSection() {
   const db = useSQLiteContext();
   const { colors } = useAppTheme();
+  const { showSuccess } = useAppFeedback();
   const {
+    preferences,
     pinEnabled,
     pinRetryAt,
     verifyPin,
@@ -81,10 +87,14 @@ export function DataManagementSection() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [backupPassword, setBackupPassword] = useState('');
   const [backupConfirmation, setBackupConfirmation] = useState('');
+  const [backupPasswordVisible, setBackupPasswordVisible] = useState(false);
+  const [backupConfirmationVisible, setBackupConfirmationVisible] = useState(false);
   const [restorePassword, setRestorePassword] = useState('');
+  const [restorePasswordVisible, setRestorePasswordVisible] = useState(false);
+  const [restoreFileName, setRestoreFileName] = useState<string | null>(null);
+  const [lastBackupAt, setLastBackupAt] = useState<string | null>(null);
   const [restoreText, setRestoreText] = useState<string | null>(null);
   const [restorePlan, setRestorePlan] = useState<ValidatedFinancialBackup | null>(null);
   const [resetPhrase, setResetPhrase] = useState('');
@@ -118,8 +128,12 @@ export function DataManagementSection() {
     setModalError(null);
     setBackupPassword('');
     setBackupConfirmation('');
+    setBackupPasswordVisible(false);
+    setBackupConfirmationVisible(false);
     setRestorePassword('');
+    setRestorePasswordVisible(false);
     setRestoreText(null);
+    setRestoreFileName(null);
     setRestorePlan(null);
     setResetPhrase('');
     setResetCounts(null);
@@ -139,7 +153,6 @@ export function DataManagementSection() {
   async function createBackup() {
     setModalError(null);
     setError(null);
-    setNotice(null);
     if (backupPassword.length < 12 || backupPassword.length > 128) {
       setModalError('Use a backup passphrase between 12 and 128 characters.');
       return;
@@ -154,14 +167,15 @@ export function DataManagementSection() {
     try {
       const encrypted = await createEncryptedFinancialBackup(db, backupPassword);
       const date = new Date().toISOString().slice(0, 10);
-      file = new File(Paths.cache, `FinancialTracker-${date}.ftbackup`);
+      file = new File(Paths.cache, `Ranpon-${date}.ftbackup`);
       file.create({ overwrite: true });
       await file.write(encrypted);
-      await shareFile(file, 'application/json', 'Save encrypted FinancialTracker backup');
+      await shareFile(file, 'application/json', 'Save encrypted Ranpon backup');
       if (file.exists) {
         file.delete();
       }
-      setNotice('Encrypted backup prepared. Keep its passphrase separate; it cannot be recovered.');
+      showSuccess('Encrypted backup prepared. Keep its passphrase separate; it cannot be recovered.');
+      setLastBackupAt(new Date().toISOString());
       clearModalState();
     } catch (backupError) {
       setModalError(errorMessage(backupError, 'The encrypted backup could not be created.'));
@@ -176,12 +190,13 @@ export function DataManagementSection() {
       setBusy(null);
       setBackupPassword('');
       setBackupConfirmation('');
+      setBackupPasswordVisible(false);
+      setBackupConfirmationVisible(false);
     }
   }
 
   async function selectBackup() {
     setError(null);
-    setNotice(null);
     setModalError(null);
     try {
       const result = await getDocumentAsync({
@@ -207,6 +222,7 @@ export function DataManagementSection() {
         throw new Error('This backup exceeds the 50 MB size limit.');
       }
       setRestoreText(content);
+      setRestoreFileName(result.assets[0]?.name ?? 'Selected backup file');
       setStage('restore-password');
     } catch (pickerError) {
       setError(errorMessage(pickerError, 'The selected backup could not be read.'));
@@ -243,7 +259,7 @@ export function DataManagementSection() {
     setBusy('Replacing local financial data…');
     try {
       await restoreFinancialData(db, restorePlan);
-      setNotice('Financial data restored. Your existing app PIN and lock settings were preserved.');
+      showSuccess('Financial data restored. Your existing app PIN and lock settings were preserved.');
       clearModalState();
       try {
         await refreshPreferences();
@@ -289,7 +305,6 @@ export function DataManagementSection() {
 
   async function openResetConfirmation() {
     setError(null);
-    setNotice(null);
     if (!pinEnabled) {
       setError('Set up app PIN protection before resetting financial data.');
       return;
@@ -329,7 +344,7 @@ export function DataManagementSection() {
       }
       setBusy('Erasing financial records…');
       await resetFinancialData(db);
-      setNotice('Financial accounts, transactions, and revision history were permanently erased.');
+      showSuccess('Financial accounts, transactions, and revision history were permanently erased.');
       clearModalState();
       return true;
     } catch (resetError) {
@@ -342,7 +357,6 @@ export function DataManagementSection() {
 
   async function exportCsv() {
     setError(null);
-    setNotice(null);
     setBusy('Preparing the CSV export…');
     let file: File | null = null;
     try {
@@ -351,14 +365,14 @@ export function DataManagementSection() {
         month: selectedMonth,
       });
       const date = new Date().toISOString().slice(0, 10);
-      file = new File(Paths.cache, `FinancialTracker-transactions-${date}.csv`);
+      file = new File(Paths.cache, `Ranpon-transactions-${date}.csv`);
       file.create({ overwrite: true });
       await file.write(csv);
-      await shareFile(file, 'text/csv', 'Export FinancialTracker transactions');
+      await shareFile(file, 'text/csv', 'Export Ranpon transactions');
       if (file.exists) {
         file.delete();
       }
-      setNotice('CSV export prepared. It contains readable financial data; store it securely.');
+      showSuccess('CSV export prepared. It contains readable financial data; store it securely.');
     } catch (exportError) {
       setError(errorMessage(exportError, 'The CSV export could not be created.'));
     } finally {
@@ -375,12 +389,11 @@ export function DataManagementSection() {
 
   async function runIntegrityCheck() {
     setError(null);
-    setNotice(null);
     setBusy('Checking SQLite and ledger consistency…');
     try {
       const report = await verifyFinancialDataIntegrity(db);
       if (report.ok) {
-        setNotice(
+        showSuccess(
           `Integrity check passed: ${report.accounts} accounts, ${report.transactions} transactions, and ${report.revisions} revisions checked.`,
         );
       } else {
@@ -396,38 +409,53 @@ export function DataManagementSection() {
   }
 
   const isBusy = busy !== null;
+  const modalHeaderTitle =
+    stage === 'backup'
+      ? 'Create backup'
+      : stage === 'restore-password'
+        ? 'Unlock backup'
+        : stage === 'restore-preview'
+          ? 'Review restore'
+          : stage === 'reset-confirm'
+            ? 'Reset financial data'
+            : null;
 
   return (
-    <View style={styles.section}>
-      <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>DATA MANAGEMENT</Text>
-      <View style={[styles.sectionContent, { borderColor: colors.border }]}>
-        <Text style={[styles.helper, { color: colors.textSecondary }]}>
-          Backups are protected by a separate passphrase. The app PIN is not used to encrypt backup files.
-        </Text>
-        <View style={styles.actionRow}>
-          <ActionButton
+    <View style={styles.sections}>
+      <View style={styles.section}>
+        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>DATA MANAGEMENT</Text>
+        <View style={[styles.sectionContent, { borderColor: colors.border }]}>
+          <Text style={[styles.helper, { color: colors.textSecondary }]}>
+            Encrypted backups use a separate passphrase, never your app PIN.
+          </Text>
+          {lastBackupAt ? (
+            <Text style={[styles.helper, { color: colors.textSecondary }]}>
+              Last backup prepared this session: {shortDate(lastBackupAt)}
+            </Text>
+          ) : null}
+          <DataAction
+            icon="download"
             label="Create encrypted backup"
-            icon="wallet"
+            detail="Protect a copy with a separate passphrase."
+            disabled={isBusy}
             onPress={() => {
               setError(null);
-              setNotice(null);
               setModalError(null);
               setStage('backup');
             }}
-            disabled={isBusy}
           />
-          <ActionButton
+          <DataAction
+            icon="restore"
             label="Restore backup"
-            icon="history"
-            onPress={() => void selectBackup()}
+            detail="Review its contents before replacing local data."
             disabled={isBusy}
+            onPress={() => void selectBackup()}
           />
-        </View>
-
-        <Text style={[styles.rowTitle, { color: colors.text }]}>CSV export filters</Text>
-        <Text style={[styles.helper, { color: colors.textSecondary }]}>
-          Voided records are included and labeled. Spreadsheet formula-like text is escaped.
-        </Text>
+          <View style={[styles.sectionDivider, { backgroundColor: colors.divider }]} />
+          <Text style={[styles.rowTitle, { color: colors.text }]}>CSV export scope</Text>
+          <Text style={[styles.helper, { color: colors.textSecondary }]}>
+            Choose all transactions or combine a month and account filter.
+          </Text>
         <View style={styles.filterRow}>
           <Pressable
             accessibilityRole="radio"
@@ -486,52 +514,64 @@ export function DataManagementSection() {
             ))}
           </View>
         </ScrollView>
-
-        <View style={styles.actionRow}>
+          <Text style={[styles.securityNote, { color: colors.textSecondary }]}>
+            CSV files are not encrypted. Voided records are labeled and formula-like values are escaped.
+          </Text>
           <ActionButton
             label="Export CSV"
-            icon="history"
+            icon="download"
+            emphasis
             onPress={() => void exportCsv()}
             disabled={isBusy}
-          />
-          <ActionButton
-            label="Check data integrity"
-            icon="info"
-            onPress={() => void runIntegrityCheck()}
-            disabled={isBusy}
+            comingSoon={false}
           />
         </View>
-        <ActionButton
-          label="Reset financial data"
-          icon="remove"
-          tone="negative"
-          onPress={() => void openResetConfirmation()}
-          disabled={isBusy}
-        />
-        <Text style={[styles.securityNote, { color: colors.textSecondary }]}>
-          Reset requires the current app PIN and a typed confirmation. It does not remove your PIN
-          or app preferences. Restoring replaces ledger data but preserves local PIN credentials.
-        </Text>
-        {isBusy ? (
-          <View style={styles.progress}>
-            <ActivityIndicator color={colors.primary} />
-            <Text accessibilityLiveRegion="polite" style={[styles.helper, { color: colors.textSecondary }]}>
-              {busy}
-            </Text>
-          </View>
-        ) : null}
-        {error ? (
-          <Text accessibilityRole="alert" style={[styles.message, { color: colors.negative }]}>
-            {error}
-          </Text>
-        ) : null}
-        {notice ? (
-          <Text accessibilityRole="summary" style={[styles.message, { color: colors.positive }]}>
-            {notice}
-          </Text>
-        ) : null}
       </View>
 
+      <View style={styles.section}>
+        <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>ADVANCED</Text>
+        <View style={[styles.sectionContent, { borderColor: colors.border }]}>
+          <DataAction
+            icon="check"
+            label="Verify local data"
+            detail="Check SQLite integrity and ledger consistency."
+            disabled={isBusy}
+            onPress={() => void runIntegrityCheck()}
+          />
+          <View style={[styles.destructiveGroup, { backgroundColor: colors.negativeSoft }]}>
+            <Text style={[styles.rowTitle, { color: colors.negative }]}>Reset financial data</Text>
+            <Text style={[styles.helper, { color: colors.textSecondary }]}>
+              Permanently erases accounts, transactions, and revision history. Your PIN and preferences remain.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Reset financial data"
+              disabled={isBusy}
+              onPress={() => void openResetConfirmation()}
+              style={({ pressed }) => [
+                styles.resetButton,
+                { borderColor: colors.negative, opacity: isBusy ? 0.5 : pressed ? 0.75 : 1 },
+              ]}>
+              <AppIcon name="trash" color={colors.negative} size={18} />
+              <Text style={[styles.resetButtonText, { color: colors.negative }]}>Review reset</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      {isBusy ? (
+        <View style={styles.progress}>
+          <ActivityIndicator color={colors.primaryAccent} />
+          <Text accessibilityLiveRegion="polite" style={[styles.helper, { color: colors.textSecondary }]}>
+            {busy}
+          </Text>
+        </View>
+      ) : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={[styles.message, { color: colors.negative }]}>
+          {error}
+        </Text>
+      ) : null}
       <Modal
         animationType="fade"
         transparent
@@ -543,41 +583,41 @@ export function DataManagementSection() {
         }}>
         <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
           <SafeAreaView style={[styles.modalPanel, { backgroundColor: colors.surface }]}>
+            {modalHeaderTitle ? (
+              <ModalHeader
+                title={modalHeaderTitle}
+                closeLabel="Close"
+                closeDisabled={isBusy}
+                onClose={() => {
+                  if (!isBusy) clearModalState();
+                }}
+              />
+            ) : null}
             <ScrollView
               contentContainerStyle={styles.modalContent}
               keyboardShouldPersistTaps="handled">
               {stage === 'backup' ? (
                 <>
-                  <Text style={[styles.modalTitle, { color: colors.text }]}>Create encrypted backup</Text>
                   <Text style={[styles.helper, { color: colors.textSecondary }]}>
-                    Use a unique passphrase with at least 12 characters. You will need it to restore
-                    this file. It is never saved by FinancialTracker.
+                    Use a unique 12–128 character passphrase. It is separate from your app PIN and is never saved by Ranpon.
                   </Text>
-                  <TextInput
-                    accessibilityLabel="Backup passphrase"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    editable={!isBusy}
-                    maxLength={128}
-                    onChangeText={setBackupPassword}
+                  <PasswordInput
+                    label="Backup passphrase"
                     placeholder="Backup passphrase"
-                    placeholderTextColor={colors.textSecondary}
-                    secureTextEntry
-                    style={[styles.input, { borderColor: colors.border, color: colors.text }]}
                     value={backupPassword}
+                    visible={backupPasswordVisible}
+                    disabled={isBusy}
+                    onChangeText={setBackupPassword}
+                    onToggleVisibility={() => setBackupPasswordVisible((value) => !value)}
                   />
-                  <TextInput
-                    accessibilityLabel="Confirm backup passphrase"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    editable={!isBusy}
-                    maxLength={128}
-                    onChangeText={setBackupConfirmation}
+                  <PasswordInput
+                    label="Confirm backup passphrase"
                     placeholder="Confirm passphrase"
-                    placeholderTextColor={colors.textSecondary}
-                    secureTextEntry
-                    style={[styles.input, { borderColor: colors.border, color: colors.text }]}
                     value={backupConfirmation}
+                    visible={backupConfirmationVisible}
+                    disabled={isBusy}
+                    onChangeText={setBackupConfirmation}
+                    onToggleVisibility={() => setBackupConfirmationVisible((value) => !value)}
                   />
                   <ModalActions
                     primaryLabel="Encrypt and share"
@@ -591,23 +631,23 @@ export function DataManagementSection() {
 
               {stage === 'restore-password' ? (
                 <>
-                  <Text style={[styles.modalTitle, { color: colors.text }]}>Unlock backup</Text>
+                  {restoreFileName ? (
+                    <Text style={[styles.selectedFile, { color: colors.text }]} numberOfLines={2}>
+                      Backup file: {restoreFileName}
+                    </Text>
+                  ) : null}
                   <Text style={[styles.helper, { color: colors.textSecondary }]}>
-                    Enter the passphrase used when this backup was created.
+                    Enter the separate passphrase used when the backup was created.
                   </Text>
-                  <TextInput
-                    accessibilityLabel="Restore backup passphrase"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    editable={!isBusy}
-                    maxLength={128}
+                  <PasswordInput
+                    label="Restore backup passphrase"
+                    placeholder="Backup passphrase"
+                    value={restorePassword}
+                    visible={restorePasswordVisible}
+                    disabled={isBusy}
                     onChangeText={setRestorePassword}
                     onSubmitEditing={() => void inspectBackup()}
-                    placeholder="Backup passphrase"
-                    placeholderTextColor={colors.textSecondary}
-                    secureTextEntry
-                    style={[styles.input, { borderColor: colors.border, color: colors.text }]}
-                    value={restorePassword}
+                    onToggleVisibility={() => setRestorePasswordVisible((value) => !value)}
                   />
                   <ModalActions
                     primaryLabel="Verify and preview"
@@ -621,7 +661,6 @@ export function DataManagementSection() {
 
               {stage === 'restore-preview' && restorePlan ? (
                 <>
-                  <Text style={[styles.modalTitle, { color: colors.text }]}>Review replacement</Text>
                   <Text style={[styles.helper, { color: colors.textSecondary }]}>
                     Backup created {shortDate(restorePlan.createdAt)}.
                   </Text>
@@ -630,6 +669,12 @@ export function DataManagementSection() {
                   </Text>
                   <Text style={[styles.helper, { color: colors.textSecondary }]}>
                     {restorePlan.preview.voidedTransactions} voided records and {restorePlan.preview.revisions} revisions.
+                  </Text>
+                  <Text style={[styles.rowTitle, { color: colors.text }]}>
+                    Total balance after restore: {formatVisibleCentavos(
+                      restorePlan.preview.balanceCentavos,
+                      preferences.hideBalances,
+                    )}
                   </Text>
                   <Text style={[styles.warning, { color: colors.negative }]}>
                     Continuing permanently replaces all current accounts, transactions, and revision
@@ -649,7 +694,6 @@ export function DataManagementSection() {
 
               {stage === 'reset-confirm' ? (
                 <>
-                  <Text style={[styles.modalTitle, { color: colors.text }]}>Permanently erase financial data?</Text>
                   {resetCounts ? (
                     <Text style={[styles.rowTitle, { color: colors.text }]}>
                       {resetCounts.accounts} accounts · {resetCounts.transactions} transactions · {resetCounts.revisions} revisions
@@ -743,6 +787,91 @@ function AccountFilter({
   );
 }
 
+function DataAction({
+  icon,
+  label,
+  detail,
+  disabled,
+  onPress,
+}: {
+  icon: 'download' | 'restore' | 'check';
+  label: string;
+  detail: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={detail}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.dataAction, { opacity: disabled ? 0.48 : pressed ? 0.72 : 1 }]}>
+      <View style={[styles.dataActionIcon, { backgroundColor: colors.mutedSurface }]}>
+        <AppIcon name={icon} color={colors.accentText} size={20} />
+      </View>
+      <View style={styles.dataActionCopy}>
+        <Text style={[styles.rowTitle, { color: colors.text }]}>{label}</Text>
+        <Text style={[styles.helper, { color: colors.textSecondary }]}>{detail}</Text>
+      </View>
+      <AppIcon name="chevronRight" color={colors.textSecondary} size={18} />
+    </Pressable>
+  );
+}
+
+function PasswordInput({
+  label,
+  placeholder,
+  value,
+  visible,
+  disabled,
+  onChangeText,
+  onSubmitEditing,
+  onToggleVisibility,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  visible: boolean;
+  disabled: boolean;
+  onChangeText: (value: string) => void;
+  onSubmitEditing?: () => void;
+  onToggleVisibility: () => void;
+}) {
+  const { colors } = useAppTheme();
+  return (
+    <View style={[styles.passwordRow, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+      <TextInput
+        accessibilityLabel={label}
+        autoCapitalize="none"
+        autoCorrect={false}
+        editable={!disabled}
+        maxLength={128}
+        onChangeText={onChangeText}
+        onSubmitEditing={onSubmitEditing}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textSecondary}
+        secureTextEntry={!visible}
+        style={[styles.passwordField, { color: colors.text }]}
+        value={value}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        hitSlop={6}
+        onPress={onToggleVisibility}
+        style={styles.passwordVisibility}>
+        <AppIcon name={visible ? 'eyeOff' : 'eye'} color={colors.accentText} size={20} />
+      </Pressable>
+    </View>
+  );
+}
+
 function ModalActions({
   primaryLabel,
   destructive = false,
@@ -772,20 +901,25 @@ function ModalActions({
             opacity: primaryDisabled ? 0.55 : 1,
           },
         ]}>
-        <Text style={styles.primaryButtonText}>{primaryLabel}</Text>
+        <Text style={[styles.primaryButtonText, { color: destructive ? colors.onNegative : colors.onPrimary }]}>
+          {primaryLabel}
+        </Text>
       </Pressable>
       <Pressable
         accessibilityRole="button"
         disabled={cancelDisabled}
         onPress={onCancel}
         style={[styles.cancelButton, { opacity: cancelDisabled ? 0.5 : 1 }]}>
-        <Text style={[styles.cancelText, { color: colors.primary }]}>Cancel</Text>
+        <Text style={[styles.cancelText, { color: colors.accentText }]}>Cancel</Text>
       </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  sections: {
+    gap: Spacing.lg,
+  },
   section: {
     gap: Spacing.xs,
   },
@@ -814,13 +948,52 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.xs,
   },
+  sectionDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: Spacing.xs,
+  },
+  dataAction: {
+    minHeight: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  dataActionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: BorderRadius.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  dataActionCopy: {
+    flex: 1,
+    gap: Spacing.xxs,
+  },
+  destructiveGroup: {
+    borderRadius: BorderRadius.medium,
+    padding: Spacing.md,
+    gap: Spacing.xs,
+  },
+  resetButton: {
+    minHeight: Dimensions.touchTarget,
+    borderWidth: 1,
+    borderRadius: BorderRadius.small,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+  },
+  resetButtonText: {
+    ...Typography.bodyEmphasis,
+  },
   filterRow: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: Spacing.xs,
   },
   filterOption: {
-    minHeight: 40,
+    minHeight: Dimensions.touchTarget,
     justifyContent: 'center',
     borderRadius: BorderRadius.small,
     borderWidth: 1,
@@ -830,8 +1003,8 @@ const styles = StyleSheet.create({
     ...Typography.caption,
   },
   monthArrow: {
-    width: 40,
-    height: 40,
+    width: Dimensions.touchTarget,
+    height: Dimensions.touchTarget,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: BorderRadius.small,
@@ -873,6 +1046,9 @@ const styles = StyleSheet.create({
     ...Typography.sectionTitle,
     textAlign: 'center',
   },
+  selectedFile: {
+    ...Typography.bodyEmphasis,
+  },
   warning: {
     ...Typography.body,
     lineHeight: 22,
@@ -883,6 +1059,27 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.small,
     paddingHorizontal: Spacing.md,
     ...Typography.body,
+  },
+  passwordRow: {
+    minHeight: Dimensions.inputHeight,
+    borderWidth: 1,
+    borderRadius: BorderRadius.small,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: Spacing.md,
+  },
+  passwordField: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: Dimensions.inputHeight - 2,
+    paddingVertical: Spacing.xs,
+    ...Typography.body,
+  },
+  passwordVisibility: {
+    width: Dimensions.touchTarget,
+    height: Dimensions.touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modalActions: {
     gap: Spacing.xs,

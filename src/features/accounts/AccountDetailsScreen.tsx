@@ -10,10 +10,12 @@ import {
 } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
+import { AppIcon, type AppIconName } from '@/components/AppIcon';
 import { AppPage } from '@/components/AppPage';
+import { ModalHeader } from '@/components/ModalHeader';
 import { SectionHeading } from '@/components/SectionHeading';
 import { TransactionHistoryRow } from '@/components/TransactionHistoryRow';
-import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
 import { getAccount } from '@/repositories/account-repository';
@@ -22,12 +24,20 @@ import { archiveAccount, restoreAccount } from '@/services/account-service';
 import {
   ACCOUNT_TYPE_LABELS,
   type Account,
+  type AccountIcon,
   type TransactionHistoryRecord,
 } from '@/types/finance';
 import { formatVisibleCentavos } from '@/utils/privacy';
 
 type AccountDetailsScreenProps = {
   accountId: string;
+};
+
+const accountIcons: Record<AccountIcon, AppIconName> = {
+  wallet: 'wallet',
+  bank: 'bank',
+  cash: 'cash',
+  card: 'card',
 };
 
 export function AccountDetailsScreen({ accountId }: AccountDetailsScreenProps) {
@@ -144,9 +154,7 @@ export function AccountDetailsScreen({ accountId }: AccountDetailsScreenProps) {
   }
 
   return (
-    <AppPage
-      title={account?.name ?? 'Account'}
-      subtitle={account?.isArchived ? 'Archived account' : 'Account details'}>
+    <AppPage topBar={<ModalHeader title="Account details" closeLabel="Back" />}>
       {loading ? (
         <ActivityIndicator color={colors.primary} />
       ) : error && !account ? (
@@ -155,12 +163,34 @@ export function AccountDetailsScreen({ accountId }: AccountDetailsScreenProps) {
         </Text>
       ) : account ? (
         <>
-          <View style={[styles.balancePanel, { backgroundColor: colors.primary }]}>
-            <Text style={styles.balanceLabel}>AVAILABLE BALANCE</Text>
+          <View style={styles.balancePanel}>
+            <View style={styles.accountIdentity}>
+              <View style={[styles.accountIcon, { backgroundColor: `${account.color}20` }]}>
+                {account.icon ? (
+                  <AppIcon name={accountIcons[account.icon]} color={account.color} size={22} />
+                ) : (
+                  <Text style={[styles.accountInitial, { color: account.color }]}>
+                    {account.name.slice(0, 1).toUpperCase()}
+                  </Text>
+                )}
+              </View>
+              <View style={styles.accountIdentityCopy}>
+                <Text style={[styles.accountName, { color: colors.text }]} numberOfLines={2}>
+                  {account.name}
+                </Text>
+                <Text style={[styles.accountMeta, { color: colors.textSecondary }]}>
+                  {ACCOUNT_TYPE_LABELS[account.accountType]} ·{' '}
+                  {account.classification === 'CURRENT' ? 'Current funds' : 'Savings'}
+                  {account.isArchived ? ' · Archived' : ''}
+                </Text>
+              </View>
+            </View>
+            <Text style={[styles.balanceLabel, { color: colors.textSecondary }]}>AVAILABLE BALANCE</Text>
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
-              style={styles.balance}
+              minimumFontScale={0.72}
+              style={[styles.balance, { color: colors.text }]}
               accessibilityLabel={
                 preferences.hideBalances
                   ? 'Available balance hidden'
@@ -168,29 +198,57 @@ export function AccountDetailsScreen({ accountId }: AccountDetailsScreenProps) {
               }>
               {formatVisibleCentavos(account.balanceCentavos, preferences.hideBalances)}
             </Text>
-            <Text style={styles.balanceNote}>Calculated from account history</Text>
+            <Text style={[styles.balanceNote, { color: colors.textSecondary }]}>Calculated from account history</Text>
           </View>
+
+          {!account.isArchived ? (
+            <View style={styles.section}>
+              <SectionHeading title="Move money" />
+              <View style={styles.moneyActions}>
+                <ActionButton
+                  label="Add money"
+                  icon="add"
+                  tone="positive"
+                  stacked
+                  comingSoon={false}
+                  onPress={() =>
+                    router.push({ pathname: '/transaction/add', params: { accountId: account.id } })
+                  }
+                />
+                <ActionButton
+                  label="Spend"
+                  icon="remove"
+                  tone="negative"
+                  stacked
+                  comingSoon={false}
+                  onPress={() =>
+                    router.push({ pathname: '/transaction/subtract', params: { accountId: account.id } })
+                  }
+                />
+                <ActionButton
+                  label="Transfer"
+                  icon="transfer"
+                  tone="neutral"
+                  stacked
+                  comingSoon={false}
+                  onPress={() =>
+                    router.push({ pathname: '/transaction/transfer', params: { accountId: account.id } })
+                  }
+                />
+              </View>
+            </View>
+          ) : null}
 
           <View style={styles.section}>
             <SectionHeading title="Account information" />
             <View
               style={[
                 styles.details,
-                { backgroundColor: colors.surface, borderColor: colors.border },
+                { borderColor: colors.divider },
               ]}>
-              <DetailRow label="Type" value={ACCOUNT_TYPE_LABELS[account.accountType]} />
-              <View style={[styles.divider, { backgroundColor: colors.border }]} />
-              <DetailRow
-                label="Classification"
-                value={account.classification === 'CURRENT' ? 'Current' : 'Savings'}
-              />
-              <View style={[styles.divider, { backgroundColor: colors.border }]} />
               <DetailRow label="Status" value={account.isArchived ? 'Archived' : 'Active'} />
-              <View style={[styles.divider, { backgroundColor: colors.border }]} />
-              <DetailRow
-                label="Created"
-                value={new Date(account.createdAt).toLocaleDateString('en-PH')}
-              />
+              <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+              <DetailRow label="Created" value={new Date(account.createdAt).toLocaleDateString('en-PH')} />
             </View>
           </View>
 
@@ -208,7 +266,7 @@ export function AccountDetailsScreen({ accountId }: AccountDetailsScreenProps) {
                 No transaction history is available for this account.
               </Text>
             ) : (
-              <View style={[styles.historyList, { borderTopColor: colors.border }]}>
+              <View style={[styles.historyList, { borderTopColor: colors.divider }]}>
                 {history.map((transaction) => (
                   <TransactionHistoryRow
                     key={transaction.id}
@@ -244,73 +302,40 @@ export function AccountDetailsScreen({ accountId }: AccountDetailsScreenProps) {
             </Text>
           ) : null}
 
-          {!account.isArchived ? (
-            <View style={styles.actions}>
+          <View style={styles.section}>
+            <SectionHeading title="Account settings" />
+            {!account.isArchived ? (
               <ActionButton
                 label="Edit account"
-                icon="info"
-                emphasis
+                icon="edit"
                 onPress={() =>
                   router.push({ pathname: '/account/[id]/edit', params: { id: account.id } })
                 }
               />
-              <SectionHeading title="Financial actions" />
+            ) : null}
+            {account.isArchived ? (
               <ActionButton
-                label="Add money to this account"
-                icon="add"
-                tone="positive"
-                comingSoon={false}
-                onPress={() =>
-                  router.push({
-                    pathname: '/transaction/add',
-                    params: { accountId: account.id },
-                  })
-                }
+                label={busy ? 'Restoring…' : 'Restore account'}
+                icon="restore"
+                emphasis
+                disabled={busy}
+                onPress={() => void handleRestore()}
               />
+            ) : account.balanceCentavos === 0 ? (
               <ActionButton
-                label="Subtract money from this account"
-                icon="remove"
+                label={busy ? 'Archiving…' : 'Archive account'}
+                icon="archive"
                 tone="negative"
-                comingSoon={false}
-                onPress={() =>
-                  router.push({
-                    pathname: '/transaction/subtract',
-                    params: { accountId: account.id },
-                  })
-                }
+                emphasis
+                disabled={busy}
+                onPress={confirmArchive}
               />
-              <ActionButton
-                label="Transfer from this account"
-                icon="transfer"
-                tone="neutral"
-                comingSoon={false}
-                onPress={() =>
-                  router.push({
-                    pathname: '/transaction/transfer',
-                    params: { accountId: account.id },
-                  })
-                }
-              />
-              {account.balanceCentavos === 0 ? (
-                <ActionButton
-                  label={busy ? 'Archiving…' : 'Archive account'}
-                  icon="remove"
-                  onPress={confirmArchive}
-                />
-              ) : (
-                <Text style={[styles.archiveHint, { color: colors.textSecondary }]}>
-                  An account must have a zero balance before it can be archived.
-                </Text>
-              )}
-            </View>
-          ) : (
-            <ActionButton
-              label={busy ? 'Restoring…' : 'Restore account'}
-              icon="add"
-              emphasis
-              onPress={() => void handleRestore()}
-            />
-          )}
+            ) : (
+              <Text style={[styles.archiveHint, { color: colors.textSecondary }]}>
+                An account must have a zero balance before it can be archived.
+              </Text>
+            )}
+          </View>
         </>
       ) : null}
     </AppPage>
@@ -330,30 +355,53 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   balancePanel: {
-    borderRadius: BorderRadius.large,
-    padding: Spacing.lg,
+    paddingVertical: Spacing.sm,
     gap: Spacing.xs,
+  },
+  accountIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  accountIcon: {
+    width: Dimensions.accountAvatar,
+    height: Dimensions.accountAvatar,
+    borderRadius: BorderRadius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountInitial: {
+    ...Typography.sectionTitle,
+  },
+  accountIdentityCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: Spacing.xxs,
+  },
+  accountName: {
+    ...Typography.sectionTitle,
+  },
+  accountMeta: {
+    ...Typography.caption,
   },
   balanceLabel: {
     ...Typography.caption,
-    color: '#D1FAE5',
     letterSpacing: 0.8,
   },
   balance: {
     ...Typography.amount,
-    color: '#FFFFFF',
+    flexShrink: 1,
   },
   balanceNote: {
     ...Typography.body,
-    color: '#E5F5EA',
   },
   section: {
     gap: Spacing.md,
   },
   details: {
-    borderWidth: 1,
-    borderRadius: BorderRadius.medium,
-    paddingHorizontal: Spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   detailRow: {
     minHeight: 52,
@@ -373,8 +421,9 @@ const styles = StyleSheet.create({
   divider: {
     height: StyleSheet.hairlineWidth,
   },
-  actions: {
-    gap: Spacing.sm,
+  moneyActions: {
+    flexDirection: 'row',
+    gap: Spacing.xs,
   },
   archiveHint: {
     ...Typography.caption,

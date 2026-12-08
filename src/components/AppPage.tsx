@@ -1,36 +1,77 @@
-import type { PropsWithChildren } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { ComponentRef, PropsWithChildren, ReactElement, ReactNode, RefObject } from 'react';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type RefreshControlProps,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BorderRadius, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
 
 type AppPageProps = PropsWithChildren<{
-  title: string;
+  title?: string;
   subtitle?: string;
+  headerAction?: ReactNode;
+  topBar?: ReactNode;
+  refreshControl?: ReactElement<RefreshControlProps>;
+  scrollRef?: RefObject<ComponentRef<typeof ScrollView> | null>;
 }>;
 
-export function AppPage({ title, subtitle, children }: AppPageProps) {
+export function AppPage({
+  title,
+  subtitle,
+  headerAction,
+  topBar,
+  refreshControl,
+  scrollRef,
+  children,
+}: AppPageProps) {
   const { colors } = useAppTheme();
+  const { width } = useWindowDimensions();
+  const horizontalPadding = getPageHorizontalPadding(width);
 
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
       style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      {topBar}
       <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
+        ref={scrollRef}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingHorizontal: horizontalPadding,
+            paddingTop: topBar ? Spacing.md : Spacing.lg,
+          },
+        ]}
+        keyboardShouldPersistTaps="always"
+        refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}>
-        <View style={styles.pageHeader}>
-          <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-          {subtitle ? (
-            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{subtitle}</Text>
-          ) : null}
-        </View>
+        {title ? (
+          <View style={styles.pageHeaderRow}>
+            <View style={styles.pageHeaderCopy}>
+              <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+              {subtitle ? (
+                <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
+            {headerAction ? <View style={styles.headerAction}>{headerAction}</View> : null}
+          </View>
+        ) : null}
         {children}
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+export function getPageHorizontalPadding(width: number): number {
+  return width < 380 ? Spacing.md : Spacing.lg;
 }
 
 export const sharedStyles = StyleSheet.create({
@@ -61,13 +102,21 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: Dimensions.contentMaxWidth,
     alignSelf: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.lg,
     paddingBottom: Spacing.xl,
-    gap: Spacing.xl,
+    gap: Spacing.lg,
   },
-  pageHeader: {
+  pageHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+  },
+  pageHeaderCopy: {
+    flex: 1,
     gap: Spacing.xxs,
+  },
+  headerAction: {
+    paddingTop: 2,
   },
   title: {
     ...Typography.pageTitle,

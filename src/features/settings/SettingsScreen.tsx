@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
+  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -8,12 +9,19 @@ import {
   Text,
   View,
 } from 'react-native';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
+import { AppIcon, type AppIconName } from '@/components/AppIcon';
 import { PinPad } from '@/components/PinPad';
 import { AppPage } from '@/components/AppPage';
-import { BorderRadius, Dimensions, Spacing, Typography } from '@/constants/theme';
+import { AnimationDuration, BorderRadius, Brand, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { DataManagementSection } from '@/features/settings/DataManagementSection';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
@@ -101,30 +109,35 @@ export function SettingsScreen() {
     <AppPage title="Settings" subtitle="Appearance, privacy, and local app controls.">
       <SettingsSection title="APPEARANCE">
         <Text style={[styles.helper, { color: colors.textSecondary }]}>
-          Choose how FinancialTracker looks. Changes apply immediately.
+          Changes apply immediately and are saved on this device.
         </Text>
-        <View style={styles.options}>
+        <View
+          accessibilityRole="radiogroup"
+          style={[styles.segmentedControl, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
           {APPEARANCE_OPTIONS.map((option) => (
             <SettingOption
               key={option.value}
               label={option.label}
               selected={preferences.appearance === option.value}
               onPress={() => void savePreference('appearance', option.value)}
+              segmented
             />
           ))}
         </View>
       </SettingsSection>
 
-      <SettingsSection title="PRIVACY">
+      <SettingsSection title="PRIVACY AND SECURITY">
         <SettingToggle
           label="Hide financial balances"
-          detail="Masks saved amounts on Home, Accounts, History, and transaction details."
+          detail="Masks balances across the app."
+          icon="eyeOff"
           value={preferences.hideBalances}
           onValueChange={(value) => void savePreference('hideBalances', value)}
         />
         <SettingToggle
           label="Background privacy cover"
-          detail="Shows a neutral screen when the app is inactive. This JavaScript cover may not hide the OS snapshot instantly."
+          detail="Covers app content when it moves to the background."
+          icon="shield"
           value={preferences.backgroundPrivacy}
           onValueChange={(value) => void savePreference('backgroundPrivacy', value)}
         />
@@ -133,37 +146,33 @@ export function SettingsScreen() {
           detail={
             screenCaptureError
               ? `Protection could not be applied: ${screenCaptureError}`
-              : 'Uses Android FLAG_SECURE or the supported iOS capture controls. Enabled only by your choice.'
+              : 'Blocks supported screenshots and recordings.'
           }
+          icon="lock"
           value={preferences.screenCaptureProtection}
           onValueChange={(value) => void savePreference('screenCaptureProtection', value)}
           error={Boolean(screenCaptureError)}
         />
-        <Text style={[styles.securityNote, { color: colors.textSecondary }]}>
-          Balance masking is visual only. Neither masking nor a local PIN encrypts your SQLite
-          financial records.
-        </Text>
-      </SettingsSection>
-
-      <SettingsSection title="APP LOCK">
+        <View style={[styles.groupDivider, { backgroundColor: colors.divider }]} />
         <View style={styles.securityHeader}>
+          <AppIcon name="lock" color={colors.textSecondary} size={20} />
           <View style={styles.securityCopy}>
             <Text style={[styles.rowTitle, { color: colors.text }]}>
               {pinEnabled ? 'PIN protection is on' : 'PIN protection is off'}
             </Text>
             <Text style={[styles.helper, { color: colors.textSecondary }]}>
-              Optional local six-digit PIN. This is not bank authentication.
+              Optional six-digit app lock. Not bank authentication.
             </Text>
           </View>
-          {pinNotice ? (
-            <Text accessibilityRole="alert" style={[styles.success, { color: colors.positive }]}>
-              {pinNotice}
-            </Text>
-          ) : null}
           <Text style={[styles.stateLabel, { color: pinEnabled ? colors.positive : colors.textSecondary }]}>
             {pinEnabled ? 'ON' : 'OFF'}
           </Text>
         </View>
+        {pinNotice ? (
+          <Text accessibilityRole="alert" style={[styles.success, { color: colors.positive }]}>
+            {pinNotice}
+          </Text>
+        ) : null}
 
         {pinEnabled ? (
           <>
@@ -199,22 +208,16 @@ export function SettingsScreen() {
                 />
               ))}
             </View>
-            <ActionButton
-              label="Lock now"
-              icon="remove"
-              comingSoon={false}
-              onPress={lockNow}
-            />
+            <ActionButton label="Lock now" icon="lock" comingSoon={false} onPress={lockNow} />
             <Text style={[styles.securityNote, { color: colors.textSecondary }]}>
-              A forgotten app PIN cannot be reset. Keep a current encrypted backup and its separate
-              passphrase somewhere safe before clearing app storage or reinstalling.
+              Keep an encrypted backup and its separate passphrase somewhere safe. The app PIN cannot be recovered.
             </Text>
           </>
         ) : (
           <>
             <ActionButton
               label="Set up app PIN"
-              icon="settings"
+              icon="lock"
               emphasis
               comingSoon={false}
               onPress={() => {
@@ -223,26 +226,46 @@ export function SettingsScreen() {
               }}
             />
             <Text style={[styles.helper, { color: colors.textSecondary }]}>
-              The first lock timeout is set to Immediately. SecureStore protects the PIN verifier;
-              the SQLite database remains unencrypted.
+              SecureStore protects the PIN verifier. Local SQLite records are not encrypted.
             </Text>
           </>
         )}
+        <Text style={[styles.securityNote, { color: colors.textSecondary }]}>
+          Balance masking only changes what is displayed. Background cover and screenshot protection depend on operating-system behavior.
+        </Text>
       </SettingsSection>
 
       <DataManagementSection />
 
       <SettingsSection title="ABOUT">
         <View style={[styles.aboutPanel, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <AboutRow label="Application" value="FinancialTracker" />
-          <AboutRow label="Tagline" value="Know where your money is." />
-          <AboutRow label="Version" value={Constants.expoConfig?.version ?? 'Unavailable'} />
+          <View style={styles.aboutIdentity}>
+            <View style={[styles.aboutIcon, { backgroundColor: colors.primarySoft }]}>
+              <Image
+                accessibilityLabel="Ranpon wallet and savings growth logo"
+                resizeMode="contain"
+                source={require('../../../assets/branding/ranpon-symbol-transparent.png')}
+                style={styles.aboutSymbol}
+              />
+            </View>
+            <View style={styles.aboutIdentityCopy}>
+              <Text style={[styles.aboutName, { color: colors.text }]}>{Brand.name}</Text>
+              <Text style={[styles.helper, { color: colors.textSecondary }]}>{Brand.tagline}</Text>
+            </View>
+            <Text style={[styles.aboutVersion, { color: colors.textSecondary }]}>
+              v{Constants.expoConfig?.version ?? 'Unavailable'}
+            </Text>
+          </View>
+          <Text style={[styles.aboutAttribution, { color: colors.textSecondary }]}>
+            Developed by {Brand.developer}.
+          </Text>
           <AboutRow label="Default currency" value="Philippine Peso (PHP)" />
+          <AboutRow label="Product" value="Offline-first personal finance tracker" />
+          <AboutRow label="Name origin" value="Ranuel + Ipon" />
           <AboutRow label="Storage" value="Local SQLite on this device" />
+          <AboutRow label="Works offline" value="Accounts and records are available offline" />
           <Text style={[styles.securityNote, { color: colors.textSecondary }]}>
-            No bank connection or cloud sync is configured. Local SQLite records are not encrypted
-            by the app PIN. Encrypted backups require a separate passphrase; CSV exports are
-            unencrypted. Android cloud backup is disabled; device-to-device transfer behavior may vary.
+            Ranpon does not connect to banks or perform banking transactions. No cloud sync is configured. SQLite records are not encrypted at rest or by the app PIN. Backups use a separate passphrase; CSV exports are unencrypted.
           </Text>
         </View>
       </SettingsSection>
@@ -454,10 +477,12 @@ function SettingOption({
   label,
   selected,
   onPress,
+  segmented = false,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
+  segmented?: boolean;
 }) {
   const { colors } = useAppTheme();
   return (
@@ -468,12 +493,13 @@ function SettingOption({
       onPress={onPress}
       style={[
         styles.option,
+        segmented && styles.segmentOption,
         {
-          backgroundColor: selected ? colors.mutedSurface : colors.surface,
-          borderColor: selected ? colors.primaryAccent : colors.border,
+          backgroundColor: selected ? (segmented ? colors.primary : colors.mutedSurface) : colors.surface,
+          borderColor: selected ? (segmented ? colors.primary : colors.primaryAccent) : colors.border,
         },
       ]}>
-      <Text style={[styles.optionText, { color: selected ? colors.primaryAccent : colors.text }]}>
+      <Text style={[styles.optionText, { color: selected ? (segmented ? colors.onPrimary : colors.primaryAccent) : colors.text }]}>
         {label}
       </Text>
     </Pressable>
@@ -483,17 +509,33 @@ function SettingOption({
 function SettingToggle({
   label,
   detail,
+  icon,
   value,
   onValueChange,
   error = false,
 }: {
   label: string;
   detail: string;
+  icon: AppIconName;
   value: boolean;
   onValueChange: (value: boolean) => void;
   error?: boolean;
 }) {
   const { colors } = useAppTheme();
+  const thumbOffset = useSharedValue(value ? 20 : 0);
+  const thumbAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: thumbOffset.value }],
+  }));
+
+  useEffect(() => {
+    thumbOffset.set(
+      withTiming(value ? 20 : 0, {
+        duration: AnimationDuration.quick,
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+  }, [thumbOffset, value]);
+
   return (
     <Pressable
       accessibilityRole="switch"
@@ -502,6 +544,9 @@ function SettingToggle({
       accessibilityState={{ checked: value }}
       onPress={() => onValueChange(!value)}
       style={styles.toggleRow}>
+      <View style={[styles.settingIcon, { backgroundColor: colors.mutedSurface }]}>
+        <AppIcon name={icon} color={colors.accentText} size={18} />
+      </View>
       <View style={styles.toggleCopy}>
         <Text style={[styles.rowTitle, { color: colors.text }]}>{label}</Text>
         <Text style={[styles.helper, { color: error ? colors.negative : colors.textSecondary }]}>
@@ -516,13 +561,13 @@ function SettingToggle({
             borderColor: value ? colors.primaryAccent : colors.border,
           },
         ]}>
-        <View
+        <Animated.View
           style={[
             styles.switchThumb,
             {
               backgroundColor: colors.surface,
-              alignSelf: value ? 'flex-end' : 'flex-start',
             },
+            thumbAnimatedStyle,
           ]}
         />
       </View>
@@ -563,6 +608,13 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: Spacing.xs,
   },
+  segmentedControl: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: BorderRadius.medium,
+    padding: 3,
+    gap: 2,
+  },
   option: {
     minHeight: Dimensions.touchTarget,
     borderWidth: 1,
@@ -570,6 +622,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  segmentOption: {
+    flex: 1,
+    minWidth: 0,
+    borderWidth: 0,
+    borderRadius: BorderRadius.small,
+    paddingHorizontal: Spacing.xs,
   },
   optionText: {
     ...Typography.bodyEmphasis,
@@ -579,6 +638,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
+    paddingVertical: Spacing.xxs,
+  },
+  settingIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: BorderRadius.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   toggleCopy: {
     flex: 1,
@@ -592,6 +660,7 @@ const styles = StyleSheet.create({
     height: 32,
     borderWidth: 1,
     borderRadius: BorderRadius.pill,
+    alignItems: 'flex-start',
     justifyContent: 'center',
     padding: 3,
   },
@@ -604,8 +673,11 @@ const styles = StyleSheet.create({
     minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: Spacing.md,
+  },
+  groupDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: Spacing.xs,
   },
   securityCopy: {
     flex: 1,
@@ -628,6 +700,36 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.medium,
     padding: Spacing.md,
     gap: Spacing.md,
+  },
+  aboutIdentity: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  aboutIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: BorderRadius.medium,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aboutIdentityCopy: {
+    flex: 1,
+    gap: Spacing.xxs,
+  },
+  aboutName: {
+    ...Typography.bodyEmphasis,
+  },
+  aboutSymbol: {
+    width: 38,
+    height: 38,
+  },
+  aboutAttribution: {
+    ...Typography.caption,
+  },
+  aboutVersion: {
+    ...Typography.captionEmphasis,
   },
   aboutRow: {
     flexDirection: 'row',

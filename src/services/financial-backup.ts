@@ -15,6 +15,7 @@ import {
   readFinancialDataSnapshot,
   readFinancialDataSnapshotWithin,
   replaceFinancialDataWithin,
+  inspectFinancialDataSnapshot,
   validateFinancialDataSnapshot,
   type FinancialDataSnapshot,
 } from '@/services/financial-data';
@@ -59,6 +60,7 @@ export type ValidatedFinancialBackup = {
     transactions: number;
     voidedTransactions: number;
     revisions: number;
+    balanceCentavos: number;
   };
 };
 
@@ -103,7 +105,7 @@ function parseEnvelope(value: string): BackupEnvelope {
   try {
     parsed = JSON.parse(value);
   } catch {
-    throw new Error('This file is not a readable FinancialTracker backup.');
+    throw new Error('This file is not a readable Ranpon or FinancialTracker backup.');
   }
   if (
     !isRecord(parsed) ||
@@ -242,9 +244,9 @@ export async function inspectEncryptedFinancialBackup(
       throw new Error('The decrypted backup has an invalid or unsupported structure.');
     }
     const data = parsed.data as unknown as FinancialDataSnapshot;
-    const issues = validateFinancialDataSnapshot(data);
-    if (issues.length > 0) {
-      throw new Error(`The backup was rejected because its financial data is invalid: ${issues[0]}`);
+    const analysis = inspectFinancialDataSnapshot(data);
+    if (analysis.issues.length > 0 || analysis.balanceCentavos === null) {
+      throw new Error(`The backup was rejected because its financial data is invalid: ${analysis.issues[0] ?? 'The overall balance is outside the supported range.'}`);
     }
 
     return {
@@ -257,6 +259,7 @@ export async function inspectEncryptedFinancialBackup(
           (transaction) => transaction.voided_at !== null,
         ).length,
         revisions: data.revisions.length,
+        balanceCentavos: analysis.balanceCentavos,
       },
     };
   } finally {

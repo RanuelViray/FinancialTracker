@@ -15,7 +15,14 @@ import {
 import { ActionButton } from '@/components/ActionButton';
 import { AppIcon, type AppIconName } from '@/components/AppIcon';
 import { AppPage } from '@/components/AppPage';
-import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import { ModalHeader } from '@/components/ModalHeader';
+import {
+  AccountColorPalette,
+  BorderRadius,
+  Dimensions,
+  Spacing,
+  Typography,
+} from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
 import { getAccount } from '@/repositories/account-repository';
@@ -33,12 +40,11 @@ import { formatVisibleCentavos } from '@/utils/privacy';
 import { runSubmissionOnce, type SubmissionLock } from '@/utils/submission';
 
 const classifications: AccountClassification[] = ['CURRENT', 'SAVINGS'];
-const accountColors = ['#14532D', '#15803D', '#2563EB', '#7C3AED', '#C2410C', '#475569'];
 const accountIcons: { value: AccountIcon | null; label: string; icon: AppIconName }[] = [
   { value: 'wallet', label: 'Wallet', icon: 'wallet' },
-  { value: 'bank', label: 'Bank', icon: 'accounts' },
-  { value: 'cash', label: 'Cash', icon: 'wallet' },
-  { value: 'card', label: 'Card', icon: 'accounts' },
+  { value: 'bank', label: 'Bank', icon: 'bank' },
+  { value: 'cash', label: 'Cash', icon: 'cash' },
+  { value: 'card', label: 'Card', icon: 'card' },
 ];
 
 type AccountFormScreenProps = {
@@ -60,7 +66,7 @@ export function AccountFormScreen({ accountId }: AccountFormScreenProps) {
   const [accountType, setAccountType] = useState<(typeof ACCOUNT_TYPES)[number] | null>(null);
   const [classification, setClassification] = useState<AccountClassification | null>(null);
   const [initialBalance, setInitialBalance] = useState('0.00');
-  const [color, setColor] = useState(accountColors[0]);
+  const [color, setColor] = useState<string>(AccountColorPalette[0].value);
   const [icon, setIcon] = useState<AccountIcon | null>('wallet');
 
   useEffect(() => {
@@ -150,20 +156,20 @@ export function AccountFormScreen({ accountId }: AccountFormScreenProps) {
   return (
     <KeyboardAvoidingView
       style={styles.keyboard}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <AppPage
-        title={isEditing ? 'Edit account' : 'Add account'}
-        subtitle={
-          isEditing
-            ? 'Update account details without changing its ledger balance.'
-            : 'Add an account to see its balance in your overview.'}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.back()}
-          style={styles.cancel}>
-          <Text style={[styles.cancelLabel, { color: colors.primary }]}>Cancel</Text>
-        </Pressable>
-
+        topBar={
+          <ModalHeader
+            title={isEditing ? 'Edit account' : 'Add account'}
+            subtitle={
+              isEditing
+                ? 'Update account details without changing its ledger balance.'
+                : 'Add an account to see its balance in your overview.'
+            }
+            closeLabel="Cancel"
+            closeDisabled={saving}
+          />
+        }>
         {loading ? (
           <ActivityIndicator color={colors.primary} />
         ) : error && isEditing && !account ? (
@@ -248,17 +254,17 @@ export function AccountFormScreen({ accountId }: AccountFormScreenProps) {
             <View style={styles.pickerSection}>
               <Text style={[styles.fieldLabel, { color: colors.text }]}>Account color</Text>
               <View style={styles.colorOptions}>
-                {accountColors.map((option) => (
+                {AccountColorPalette.map((option) => (
                   <Pressable
-                    key={option}
+                    key={option.value}
                     accessibilityRole="radio"
-                    accessibilityLabel={`Account color ${option}`}
-                    accessibilityState={{ selected: color === option }}
-                    onPress={() => setColor(option)}
+                    accessibilityLabel={`${option.name} account color`}
+                    accessibilityState={{ selected: color === option.value }}
+                    onPress={() => setColor(option.value)}
                     style={[
                       styles.colorOption,
-                      { backgroundColor: option },
-                      color === option && { borderColor: colors.text, borderWidth: 3 },
+                      { backgroundColor: option.value },
+                      color === option.value && { borderColor: colors.text, borderWidth: 3 },
                     ]}
                   />
                 ))}
@@ -285,10 +291,11 @@ export function AccountFormScreen({ accountId }: AccountFormScreenProps) {
 
             {error ? <FormError message={error} /> : null}
             <ActionButton
-              label={saving ? 'Saving…' : isEditing ? 'Save changes' : 'Save account'}
+                  label={saving ? 'Saving…' : isEditing ? 'Save changes' : 'Save account'}
               icon={isEditing ? 'info' : 'add'}
               emphasis
               comingSoon={false}
+                  disabled={saving}
               onPress={() => void saveAccount()}
             />
           </View>
@@ -364,8 +371,8 @@ function ChoiceChip({
           borderColor: selected ? colors.primary : colors.border,
         },
       ]}>
-      {icon ? <AppIcon name={icon} color={selected ? '#FFFFFF' : colors.textSecondary} size={16} /> : null}
-      <Text style={[styles.choiceLabel, { color: selected ? '#FFFFFF' : colors.text }]}>
+      {icon ? <AppIcon name={icon} color={selected ? colors.onPrimary : colors.textSecondary} size={16} /> : null}
+      <Text style={[styles.choiceLabel, { color: selected ? colors.onPrimary : colors.text }]}>
         {label}
       </Text>
     </Pressable>
@@ -396,14 +403,6 @@ const styles = StyleSheet.create({
   keyboard: {
     flex: 1,
   },
-  cancel: {
-    alignSelf: 'flex-start',
-    minHeight: 40,
-    justifyContent: 'center',
-  },
-  cancelLabel: {
-    ...Typography.bodyEmphasis,
-  },
   form: {
     gap: Spacing.lg,
   },
@@ -414,7 +413,7 @@ const styles = StyleSheet.create({
     ...Typography.bodyEmphasis,
   },
   input: {
-    minHeight: 48,
+    minHeight: Dimensions.inputHeight,
     borderWidth: 1,
     borderRadius: BorderRadius.small,
     paddingHorizontal: Spacing.md,
@@ -435,10 +434,8 @@ const styles = StyleSheet.create({
   },
   moneyInput: {
     flex: 1,
-    fontSize: 30,
-    lineHeight: 38,
-    fontWeight: '700',
     paddingVertical: Spacing.xs,
+    ...Typography.amount,
   },
   choiceOptions: {
     flexDirection: 'row',
@@ -446,7 +443,7 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
   },
   choice: {
-    minHeight: 40,
+    minHeight: Dimensions.touchTarget,
     borderWidth: 1,
     borderRadius: BorderRadius.pill,
     paddingHorizontal: Spacing.md,
@@ -465,12 +462,12 @@ const styles = StyleSheet.create({
   colorOptions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.md,
+    gap: Spacing.sm,
     paddingVertical: Spacing.xs,
   },
   colorOption: {
-    width: 36,
-    height: 36,
+    width: Dimensions.touchTarget,
+    height: Dimensions.touchTarget,
     borderRadius: BorderRadius.pill,
     borderColor: 'transparent',
   },

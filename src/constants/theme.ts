@@ -1,33 +1,67 @@
+export const Brand = {
+  name: 'Ranpon',
+  tagline: 'Bawat piso, may plano.',
+  developer: 'Ranuel Glenn Viray',
+  deepForest: '#10271D',
+  forestGreen: '#14532D',
+  limeGreen: '#A3F34C',
+  offWhite: '#F7F8F5',
+} as const;
+
 const lightPalette = {
-  primary: '#14532D',
+  primary: Brand.forestGreen,
+  onPrimary: '#FFFFFF',
   primaryAccent: '#15803D',
+  accentText: '#14532D',
+  primarySoft: '#E8F3EC',
   positive: '#15803D',
+  onPositive: '#FFFFFF',
+  positiveSoft: '#E8F5EE',
   negative: '#B91C1C',
-  transfer: '#2563EB',
-  background: '#F7F8F5',
+  onNegative: '#FFFFFF',
+  negativeSoft: '#FEECEE',
+  transfer: '#1D4ED8',
+  onTransfer: '#FFFFFF',
+  transferSoft: '#EBF2FE',
+  background: Brand.offWhite,
   surface: '#FFFFFF',
   elevatedSurface: '#FFFFFF',
-  overlay: 'rgba(0, 0, 0, 0.4)',
-  text: '#17211A',
-  textSecondary: '#647067',
-  border: '#E2E8E2',
-  mutedSurface: '#EEF2EE',
+  surfaceSubtle: '#F0F3EE',
+  overlay: 'rgba(10, 18, 12, 0.44)',
+  text: '#131D16',
+  textSecondary: '#5A665D',
+  textTertiary: '#78847B',
+  border: '#DCE3DC',
+  divider: '#E7ECE7',
+  mutedSurface: '#EAEFE9',
 } as const;
 
 const darkPalette = {
-  primary: '#14532D',
-  primaryAccent: '#86D9A5',
-  positive: '#86D9A5',
+  primary: Brand.forestGreen,
+  onPrimary: '#F4FBF6',
+  primaryAccent: '#6EE7A0',
+  accentText: '#6EE7A0',
+  primarySoft: 'rgba(110, 231, 160, 0.14)',
+  positive: '#6EE7A0',
+  onPositive: '#062814',
+  positiveSoft: 'rgba(110, 231, 160, 0.14)',
   negative: '#FCA5A5',
+  onNegative: '#450A0A',
+  negativeSoft: 'rgba(252, 165, 165, 0.14)',
   transfer: '#93C5FD',
-  background: '#101612',
-  surface: '#19211B',
-  elevatedSurface: '#222C24',
-  overlay: 'rgba(0, 0, 0, 0.62)',
-  text: '#F2F6F2',
-  textSecondary: '#A6B3A8',
-  border: '#344137',
-  mutedSurface: '#222C24',
+  onTransfer: '#0F2547',
+  transferSoft: 'rgba(147, 197, 253, 0.14)',
+  background: '#0E1410',
+  surface: '#17201A',
+  elevatedSurface: '#1F2A23',
+  surfaceSubtle: '#1C261F',
+  overlay: 'rgba(0, 0, 0, 0.68)',
+  text: '#F1F5F2',
+  textSecondary: '#9DA9A0',
+  textTertiary: '#738076',
+  border: '#2D3930',
+  divider: '#253028',
+  mutedSurface: '#222D25',
 } as const;
 
 export const Colors = {
@@ -38,16 +72,64 @@ export const Colors = {
 export type ColorScheme = keyof typeof Colors;
 export type AppColors = (typeof Colors)[ColorScheme];
 
+export const AccountColorPalette = [
+  { name: 'Forest green', value: Brand.forestGreen },
+  { name: 'Leaf green', value: '#15803D' },
+  { name: 'Blue', value: '#2563EB' },
+  { name: 'Violet', value: '#7C3AED' },
+  { name: 'Clay', value: '#C2410C' },
+  { name: 'Slate', value: '#475569' },
+] as const;
+
+export function themeColor(
+  colors: Partial<AppColors>,
+  key: keyof AppColors,
+  fallback: string,
+): string {
+  return colors[key] ?? fallback;
+}
+
 export const Typography = {
-  pageTitle: { fontSize: 28, lineHeight: 34, fontWeight: '700' as const },
-  sectionTitle: { fontSize: 18, lineHeight: 24, fontWeight: '600' as const },
+  pageTitle: {
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: '700' as const,
+    letterSpacing: -0.5,
+  },
+  sectionTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600' as const,
+    letterSpacing: -0.2,
+  },
+  eyebrow: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700' as const,
+    letterSpacing: 0.9,
+  },
   body: { fontSize: 15, lineHeight: 22, fontWeight: '400' as const },
   bodyEmphasis: { fontSize: 15, lineHeight: 22, fontWeight: '600' as const },
+  numeric: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '600' as const,
+    fontVariant: ['tabular-nums'] as const,
+  },
   caption: { fontSize: 12, lineHeight: 17, fontWeight: '400' as const },
+  captionEmphasis: { fontSize: 12, lineHeight: 17, fontWeight: '600' as const },
   amount: {
-    fontSize: 34,
-    lineHeight: 42,
+    fontSize: 36,
+    lineHeight: 44,
     fontWeight: '700' as const,
+    letterSpacing: -0.8,
+    fontVariant: ['tabular-nums'] as const,
+  },
+  amountCompact: {
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '700' as const,
+    letterSpacing: -0.35,
     fontVariant: ['tabular-nums'] as const,
   },
 } as const;
@@ -63,19 +145,22 @@ export const Spacing = {
 } as const;
 
 export const BorderRadius = {
-  small: 4,
-  medium: 8,
-  large: 12,
+  small: 6,
+  medium: 10,
+  large: 14,
+  xl: 18,
   pill: 999,
 } as const;
 
 export const Dimensions = {
   buttonHeight: 48,
+  headerHeight: 56,
   tabBarIcon: 22,
   contentMaxWidth: 560,
   iconSmall: 16,
   iconMedium: 20,
   iconLarge: 24,
+  accountAvatar: 44,
   inputHeight: 48,
   touchTarget: 48,
 } as const;

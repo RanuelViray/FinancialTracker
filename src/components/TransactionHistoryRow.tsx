@@ -102,7 +102,11 @@ export function TransactionHistoryRow({
           {` · ID …${transaction.id.slice(-8)}`}
         </Text>
       </View>
-      <Text style={[styles.amount, { color: transaction.voidedAt ? colors.textSecondary : amountColor }]}>
+      <Text
+        adjustsFontSizeToFit
+        numberOfLines={1}
+        accessibilityLabel={preferences.hideBalances ? 'Amount hidden' : `Amount ${amountValue}`}
+        style={[styles.amount, { color: transaction.voidedAt ? colors.textSecondary : amountColor }]}>
         {amountPrefix}
         {amountValue}
       </Text>
@@ -111,7 +115,12 @@ export function TransactionHistoryRow({
 
   if (!onPress) {
     return (
-      <View style={[styles.row, { borderBottomColor: colors.border }]}>{rowContent}</View>
+      <View
+        accessible
+        accessibilityLabel={`${title}, ${preferences.hideBalances ? 'amount hidden' : amountValue}, ${detail}, ${formatTransactionDateTime(transaction.occurredAt)}`}
+        style={[styles.row, { borderBottomColor: colors.divider }]}>
+        {rowContent}
+      </View>
     );
   }
 
@@ -124,7 +133,7 @@ export function TransactionHistoryRow({
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
-        { borderBottomColor: colors.border, opacity: pressed ? 0.72 : 1 },
+        { borderBottomColor: colors.divider, opacity: pressed ? 0.72 : 1 },
       ]}>
       {rowContent}
     </Pressable>
@@ -149,6 +158,7 @@ const styles = StyleSheet.create({
   },
   description: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   title: {
@@ -162,6 +172,8 @@ const styles = StyleSheet.create({
   },
   amount: {
     ...Typography.bodyEmphasis,
+    maxWidth: '42%',
     flexShrink: 0,
+    fontVariant: ['tabular-nums'],
   },
 });

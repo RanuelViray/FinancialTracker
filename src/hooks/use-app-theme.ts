@@ -1,9 +1,18 @@
 import { useColorScheme } from 'react-native';
 
-import { Colors, Typography, type ColorScheme } from '@/constants/theme';
+import {
+  Colors,
+  Typography,
+  type AppColors,
+  type ColorScheme,
+} from '@/constants/theme';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
 
-export function useAppTheme() {
+export function useAppTheme(): {
+  scheme: ColorScheme;
+  colors: AppColors;
+  typography: typeof Typography;
+} {
   const systemScheme = useColorScheme();
   const { preferences } = useAppPreferences();
   const scheme: ColorScheme =

@@ -1,34 +1,37 @@
-import { SQLiteProvider } from 'expo-sqlite';
+import Constants from 'expo-constants';
+import { NavigationBar } from 'expo-navigation-bar';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import * as SplashScreen from 'expo-splash-screen';
+import { SQLiteProvider } from 'expo-sqlite';
+import { StatusBar } from 'expo-status-bar';
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
+  Image,
   Platform,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { StatusBar } from 'expo-status-bar';
-import { NavigationBar } from 'expo-navigation-bar';
-import * as SplashScreen from 'expo-splash-screen';
 
 import { AppIcon } from '@/components/AppIcon';
+import { BrandOpeningAnimation } from '@/components/BrandOpeningAnimation';
 import { PinPad } from '@/components/PinPad';
-import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Brand, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { DATABASE_NAME, initializeDatabase } from '@/database/migrations';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { AppPreferencesProvider, useAppPreferences } from '@/providers/app-preferences-provider';
+import { AppFeedbackProvider } from '@/providers/app-feedback-provider';
 import {
   getPinStatus,
   verifyLocalPin,
   type PinStatus,
   type PinVerification,
 } from '@/services/local-pin';
-import {
-  isNativePinDerivationAvailable,
-} from '@/services/pin-derivation';
+import { isNativePinDerivationAvailable } from '@/services/pin-derivation';
 import { measurePinStage, pinPerformanceNow, recordPinDuration } from '@/utils/pin-performance';
 
 if (Platform.OS !== 'web') {
@@ -37,6 +40,19 @@ if (Platform.OS !== 'web') {
       console.warn('Native splash control could not be initialized.', error);
     }
   });
+}
+
+function SystemChrome() {
+  const { scheme } = useAppTheme();
+
+  return (
+    <>
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      {Platform.OS === 'android' ? (
+        <NavigationBar style={scheme === 'dark' ? 'dark' : 'light'} />
+      ) : null}
+    </>
+  );
 }
 
 export default function RootLayout() {
@@ -81,66 +97,79 @@ function SecurePinBootstrap() {
     }
   }, [loadError, pinStatus]);
 
+  let appContent: ReactNode;
   if (loadError) {
-    return (
-      <StartupError
-        message={loadError}
-        onRetry={() => {
-          setLoadError(null);
-          setPinStatus(null);
-          setRetryCount((count) => count + 1);
-        }}
-      />
+    appContent = (
+      <>
+        <SystemChrome />
+        <StartupError
+          message={loadError}
+          onRetry={() => {
+            setLoadError(null);
+            setPinStatus(null);
+            setRetryCount((count) => count + 1);
+          }}
+        />
+      </>
     );
-  }
-  if (!pinStatus) {
-    return <StartupStatus message="Checking secure PIN status…" />;
-  }
-  if (!authenticated) {
-    return (
-      <PinUnlockGate
-        retryAt={pinStatus.retryAt}
-        verify={async (pin) => {
-          const result = await verifyLocalPin(pin);
-          setPinStatus((current) =>
-            current
-              ? {
-                  ...current,
-                  failedAttempts: result.success
-                    ? 0
-                    : current.failedAttempts + 1,
-                  retryAt: result.retryAt,
-                }
-              : current,
-          );
-          if (result.success) {
-            setAuthenticatedAt(pinPerformanceNow());
-            setAuthenticated(true);
-          }
-          return result;
-        }}
-      />
+  } else if (!pinStatus) {
+    appContent = (
+      <>
+        <SystemChrome />
+        <StartupStatus message="Checking secure PIN status…" />
+      </>
+    );
+  } else if (!authenticated) {
+    appContent = (
+      <>
+        <SystemChrome />
+        <PinUnlockGate
+          retryAt={pinStatus.retryAt}
+          verify={async (pin) => {
+            const result = await verifyLocalPin(pin);
+            setPinStatus((current) =>
+              current
+                ? {
+                    ...current,
+                    failedAttempts: result.success ? 0 : current.failedAttempts + 1,
+                    retryAt: result.retryAt,
+                  }
+                : current,
+            );
+            if (result.success) {
+              setAuthenticatedAt(pinPerformanceNow());
+              setAuthenticated(true);
+            }
+            return result;
+          }}
+        />
+      </>
+    );
+  } else {
+    appContent = (
+      <Suspense fallback={<StartupStatus message="Opening your local finances…" />}>
+        <SQLiteProvider
+          databaseName={DATABASE_NAME}
+          onInit={(db) => measurePinStage('database_initialize', () => initializeDatabase(db))}
+          useSuspense>
+          <AppPreferencesProvider initialPinStatus={pinStatus}>
+            <ApplicationRoot authenticatedAt={authenticatedAt} />
+          </AppPreferencesProvider>
+        </SQLiteProvider>
+      </Suspense>
     );
   }
 
   return (
-    <Suspense fallback={<StartupStatus message="Opening your local finances…" />}>
-      <SQLiteProvider
-        databaseName={DATABASE_NAME}
-        onInit={(db) =>
-          measurePinStage('database_initialize', () => initializeDatabase(db))
-        }
-        useSuspense>
-        <AppPreferencesProvider initialPinStatus={pinStatus}>
-          <ApplicationRoot authenticatedAt={authenticatedAt} />
-        </AppPreferencesProvider>
-      </SQLiteProvider>
-    </Suspense>
+    <View style={styles.bootstrapRoot}>
+      {appContent}
+      {pinStatus !== null || loadError !== null ? <BrandOpeningAnimation /> : null}
+    </View>
   );
 }
 
 function ApplicationRoot({ authenticatedAt }: { authenticatedAt: number | null }) {
-  const { colors, scheme } = useAppTheme();
+  const { colors } = useAppTheme();
   const {
     ready,
     loadError,
@@ -168,6 +197,7 @@ function ApplicationRoot({ authenticatedAt }: { authenticatedAt: number | null }
   if (loadError) {
     return (
       <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+        <SystemChrome />
         <View style={styles.message}>
           <Text style={[styles.title, { color: colors.text }]}>Privacy settings unavailable</Text>
           <Text accessibilityRole="alert" style={[styles.body, { color: colors.textSecondary }]}>
@@ -176,8 +206,13 @@ function ApplicationRoot({ authenticatedAt }: { authenticatedAt: number | null }
           <Pressable
             accessibilityRole="button"
             onPress={retrySettingsLoad}
-            style={[styles.retryButton, { backgroundColor: colors.primary }]}>
-            <Text style={styles.retryLabel}>Try again</Text>
+            style={({ pressed }) => [
+              styles.retryButton,
+              { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 },
+            ]}>
+            <Text style={[styles.retryLabel, { color: colors.onPrimary }]}>
+              Try again
+            </Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -185,31 +220,35 @@ function ApplicationRoot({ authenticatedAt }: { authenticatedAt: number | null }
   }
 
   if (!ready) {
-    return <StartupStatus message="Loading local preferences…" />;
+    return (
+      <>
+        <SystemChrome />
+        <StartupStatus message="Loading local preferences…" />
+      </>
+    );
   }
 
   const protectedContent = locked || privacyCoverVisible;
   return (
     <View style={[styles.application, { backgroundColor: colors.background }]}>
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      {Platform.OS === 'android' ? (
-        <NavigationBar style={scheme === 'dark' ? 'dark' : 'light'} />
-      ) : null}
+      <SystemChrome />
       <View
         accessibilityElementsHidden={protectedContent}
         importantForAccessibility={protectedContent ? 'no-hide-descendants' : 'auto'}
         style={styles.application}>
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="account/new" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="account/[id]" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="account/[id]/edit" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="transaction/add" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="transaction/subtract" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="transaction/transfer" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="transaction/[id]" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="transaction/[id]/edit" options={{ presentation: 'modal' }} />
-        </Stack>
+        <AppFeedbackProvider>
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="account/new" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="account/[id]" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="account/[id]/edit" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="transaction/add" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="transaction/subtract" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="transaction/transfer" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="transaction/[id]" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="transaction/[id]/edit" options={{ presentation: 'modal' }} />
+          </Stack>
+        </AppFeedbackProvider>
       </View>
       {locked && pinEnabled ? (
         <PinUnlockGate
@@ -235,6 +274,8 @@ function PinUnlockGate({
 }) {
   const { colors } = useAppTheme();
   const [error, setError] = useState<string | null>(null);
+  const appName = Constants.expoConfig?.name ?? 'Ranpon';
+  const brandBackdrop = colors.primarySoft;
 
   async function handleUnlock(pin: string): Promise<boolean> {
     try {
@@ -262,30 +303,40 @@ function PinUnlockGate({
       accessibilityViewIsModal
       edges={['top', 'bottom', 'left', 'right']}
       style={[styles.gate, { backgroundColor: colors.background }]}>
-      <View style={styles.gateBrand}>
-        <View style={[styles.brandMark, { backgroundColor: colors.mutedSurface }]}>
-          <AppIcon name="wallet" color={colors.primaryAccent} size={26} />
+      <ScrollView
+        contentContainerStyle={styles.gateScroll}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}>
+        <View style={styles.gateBrand}>
+          <View style={[styles.brandMark, { backgroundColor: brandBackdrop }]}>
+            <Image
+              accessibilityLabel="Ranpon wallet and savings growth logo"
+              resizeMode="contain"
+              source={require('../../assets/branding/ranpon-symbol-transparent.png')}
+              style={styles.brandMarkImage}
+            />
+          </View>
+          <Text style={[styles.brandName, { color: colors.text }]}>{appName}</Text>
+          <Text style={[styles.brandTagline, { color: colors.textSecondary }]}>
+            {Brand.tagline}
+          </Text>
         </View>
-        <Text style={[styles.brandName, { color: colors.text }]}>FinancialTracker</Text>
-        <Text style={[styles.brandTagline, { color: colors.textSecondary }]}>
-          Know where your money is.
+        <PinPad
+          title="Unlock your finances"
+          description="Enter your six-digit local PIN to continue."
+          error={error}
+          busyMessage={
+            isNativePinDerivationAvailable()
+              ? 'Verifying PIN securely…'
+              : 'Expo Go is using slower local verification…'
+          }
+          retryAt={retryAt}
+          onComplete={handleUnlock}
+        />
+        <Text style={[styles.lockNotice, { color: colors.textSecondary }]}>
+          Your PIN protects app access. It does not encrypt your local SQLite records.
         </Text>
-      </View>
-      <PinPad
-        title="Unlock your finances"
-        description="Enter your six-digit local PIN to continue."
-        error={error}
-        busyMessage={
-          isNativePinDerivationAvailable()
-            ? 'Verifying PIN securely…'
-            : 'Expo Go is using slower local verification…'
-        }
-        retryAt={retryAt}
-        onComplete={handleUnlock}
-      />
-      <Text style={[styles.lockNotice, { color: colors.textSecondary }]}>
-        Your PIN protects app access. It does not encrypt your local SQLite records.
-      </Text>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -302,8 +353,13 @@ function StartupError({ message, onRetry }: { message: string; onRetry: () => vo
         <Pressable
           accessibilityRole="button"
           onPress={onRetry}
-          style={[styles.retryButton, { backgroundColor: colors.primary }]}>
-          <Text style={styles.retryLabel}>Try again</Text>
+          style={({ pressed }) => [
+            styles.retryButton,
+            { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 },
+          ]}>
+          <Text style={[styles.retryLabel, { color: colors.onPrimary }]}>
+            Try again
+          </Text>
         </Pressable>
       </View>
     </SafeAreaView>
@@ -312,14 +368,18 @@ function StartupError({ message, onRetry }: { message: string; onRetry: () => vo
 
 function PrivacyCover() {
   const { colors } = useAppTheme();
+  const appName = Constants.expoConfig?.name ?? 'Ranpon';
+  const accentColor = colors.accentText;
+  const brandBackdrop = colors.primarySoft;
+
   return (
     <View
       accessibilityViewIsModal
       style={[styles.privacyCover, { backgroundColor: colors.background }]}>
-      <View style={[styles.brandMark, { backgroundColor: colors.mutedSurface }]}>
-        <AppIcon name="wallet" color={colors.primaryAccent} size={26} />
+      <View style={[styles.brandMark, { backgroundColor: brandBackdrop }]}>
+        <AppIcon name="lock" color={accentColor} size={24} />
       </View>
-      <Text style={[styles.title, { color: colors.text }]}>FinancialTracker</Text>
+      <Text style={[styles.title, { color: colors.text }]}>{appName}</Text>
       <Text style={[styles.body, { color: colors.textSecondary }]}>
         Your financial information is hidden while the app is inactive.
       </Text>
@@ -338,8 +398,9 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <SystemChrome />
       <View style={styles.message}>
-        <Text style={[styles.title, { color: colors.text }]}>FinancialTracker could not start</Text>
+        <Text style={[styles.title, { color: colors.text }]}>Ranpon could not start</Text>
         <Text style={[styles.body, { color: colors.textSecondary }]}>
           Local database initialization failed. Your existing data was not reset.
         </Text>
@@ -349,8 +410,13 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         <Pressable
           accessibilityRole="button"
           onPress={retry}
-          style={[styles.retryButton, { backgroundColor: colors.primary }]}>
-          <Text style={styles.retryLabel}>Try again</Text>
+          style={({ pressed }) => [
+            styles.retryButton,
+            { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 },
+          ]}>
+          <Text style={[styles.retryLabel, { color: colors.onPrimary }]}>
+            Try again
+          </Text>
         </Pressable>
       </View>
     </SafeAreaView>
@@ -359,11 +425,12 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 function StartupStatus({ message }: { message: string }) {
   const { colors } = useAppTheme();
+  const accentColor = colors.accentText;
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <View style={styles.message}>
-        <ActivityIndicator color={colors.primary} />
+        <ActivityIndicator color={accentColor} />
         <Text style={[styles.body, { color: colors.textSecondary }]}>{message}</Text>
       </View>
     </SafeAreaView>
@@ -371,6 +438,9 @@ function StartupStatus({ message }: { message: string }) {
 }
 
 const styles = StyleSheet.create({
+  bootstrapRoot: {
+    flex: 1,
+  },
   application: {
     flex: 1,
   },
@@ -379,20 +449,28 @@ const styles = StyleSheet.create({
   },
   gate: {
     ...StyleSheet.absoluteFill,
+  },
+  gateScroll: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.md,
+    gap: Spacing.sm,
   },
   gateBrand: {
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: Spacing.xs,
   },
   brandMark: {
-    width: 52,
-    height: 52,
-    borderRadius: BorderRadius.medium,
+    width: 60,
+    height: 60,
+    borderRadius: BorderRadius.xl,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  brandMarkImage: {
+    width: 48,
+    height: 48,
   },
   brandName: {
     ...Typography.bodyEmphasis,
@@ -404,6 +482,7 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     textAlign: 'center',
     maxWidth: 320,
+    paddingHorizontal: Spacing.sm,
   },
   privacyCover: {
     ...StyleSheet.absoluteFill,
@@ -426,13 +505,14 @@ const styles = StyleSheet.create({
   body: {
     ...Typography.body,
     textAlign: 'center',
+    maxWidth: 320,
   },
   error: {
     ...Typography.caption,
     textAlign: 'center',
   },
   retryButton: {
-    minHeight: 48,
+    minHeight: Dimensions.touchTarget,
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: BorderRadius.medium,
@@ -441,6 +521,5 @@ const styles = StyleSheet.create({
   },
   retryLabel: {
     ...Typography.bodyEmphasis,
-    color: '#FFFFFF',
   },
 });

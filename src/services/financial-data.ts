@@ -395,9 +395,9 @@ function validatePreference(preference: BackupPreference): boolean {
   }
 }
 
-export function validateFinancialDataSnapshot(
+function analyzeFinancialDataSnapshot(
   snapshot: FinancialDataSnapshot,
-): string[] {
+): { issues: string[]; balanceCentavos: number | null } {
   const issues: string[] = [];
   const accounts = new Map<string, BackupAccount>();
   const transactions = new Map<string, BackupTransaction>();
@@ -409,7 +409,10 @@ export function validateFinancialDataSnapshot(
     !Array.isArray(snapshot.revisions) ||
     !Array.isArray(snapshot.preferences)
   ) {
-    return ['The backup is missing required financial data tables.'];
+    return {
+      issues: ['The backup is missing required financial data tables.'],
+      balanceCentavos: null,
+    };
   }
 
   for (const account of snapshot.accounts) {
@@ -668,7 +671,23 @@ export function validateFinancialDataSnapshot(
     }
   }
 
-  return [...new Set(issues)];
+  return {
+    issues: [...new Set(issues)],
+    balanceCentavos:
+      overall <= MAX_SAFE_CENTAVOS && overall >= 0n ? Number(overall) : null,
+  };
+}
+
+export function validateFinancialDataSnapshot(
+  snapshot: FinancialDataSnapshot,
+): string[] {
+  return analyzeFinancialDataSnapshot(snapshot).issues;
+}
+
+export function inspectFinancialDataSnapshot(
+  snapshot: FinancialDataSnapshot,
+): { issues: string[]; balanceCentavos: number | null } {
+  return analyzeFinancialDataSnapshot(snapshot);
 }
 
 export function getFinancialDataCounts(snapshot: FinancialDataSnapshot) {

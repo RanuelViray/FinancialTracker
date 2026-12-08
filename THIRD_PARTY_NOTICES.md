@@ -8,12 +8,12 @@ license text is included in [`LICENSES/Apache-2.0-Material-Symbols.txt`](./LICEN
 The npm package wrapper has a separate MIT license; see that package's license files and
 [`LICENSE`](./LICENSE).
 
-This notice concerns the third-party font only. It does not change or grant a license to
-FinancialTracker's source code, name, or original application artwork.
+This notice concerns the third-party font only. It does not change or grant a license to Ranpon's
+source code, name, or approved application artwork.
 
 ## Expo starter icon source
 
 The unused `assets/expo.icon/` icon-design files are inherited from the Expo starter and are not
 referenced by the current app configuration. The root `LICENSE` retains Expo's MIT notice; that
-license does not grant Expo trademark rights. The configured FinancialTracker launcher and splash
-artwork are separate project assets.
+license does not grant Expo trademark rights. The configured Ranpon launcher and splash artwork
+are separate project assets.

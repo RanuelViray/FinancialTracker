@@ -1,11 +1,16 @@
-import { SymbolView } from 'expo-symbols';
 import { Tabs } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppIcon } from '@/components/AppIcon';
+import { Dimensions } from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
 
 export default function TabLayout() {
   const { colors, scheme, typography } = useAppTheme();
+  const insets = useSafeAreaInsets();
+  const activeColor = colors.accentText;
+  const dividerColor = colors.divider;
 
   return (
     <>
@@ -13,15 +18,19 @@ export default function TabLayout() {
       <Tabs
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: colors.primary,
+          tabBarActiveTintColor: activeColor,
           tabBarInactiveTintColor: colors.textSecondary,
+          tabBarHideOnKeyboard: true,
           tabBarStyle: {
             backgroundColor: colors.surface,
-            borderTopColor: colors.border,
+            borderTopColor: dividerColor,
+            height: 58 + insets.bottom,
+            paddingTop: 6,
+            paddingBottom: Math.max(8, insets.bottom),
           },
           tabBarLabelStyle: {
             fontSize: typography.caption.fontSize,
-            fontWeight: '500',
+            fontWeight: '600',
           },
         }}>
         <Tabs.Screen
@@ -30,11 +39,7 @@ export default function TabLayout() {
             title: 'Home',
             tabBarAccessibilityLabel: 'Home tab',
             tabBarIcon: ({ color }) => (
-              <SymbolView
-                name={{ ios: 'house.fill', android: 'home', web: 'home' }}
-                tintColor={color}
-                size={22}
-              />
+              <AppIcon name="home" color={color} size={Dimensions.tabBarIcon} />
             ),
           }}
         />
@@ -44,15 +49,7 @@ export default function TabLayout() {
             title: 'Accounts',
             tabBarAccessibilityLabel: 'Accounts tab',
             tabBarIcon: ({ color }) => (
-              <SymbolView
-                name={{
-                  ios: 'building.columns',
-                  android: 'account_balance_wallet',
-                  web: 'account_balance_wallet',
-                }}
-                tintColor={color}
-                size={22}
-              />
+              <AppIcon name="accounts" color={color} size={Dimensions.tabBarIcon} />
             ),
           }}
         />
@@ -62,15 +59,7 @@ export default function TabLayout() {
             title: 'History',
             tabBarAccessibilityLabel: 'History tab',
             tabBarIcon: ({ color }) => (
-              <SymbolView
-                name={{
-                  ios: 'clock.arrow.circlepath',
-                  android: 'receipt_long',
-                  web: 'receipt_long',
-                }}
-                tintColor={color}
-                size={22}
-              />
+              <AppIcon name="history" color={color} size={Dimensions.tabBarIcon} />
             ),
           }}
         />
@@ -80,11 +69,7 @@ export default function TabLayout() {
             title: 'Settings',
             tabBarAccessibilityLabel: 'Settings tab',
             tabBarIcon: ({ color }) => (
-              <SymbolView
-                name={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
-                tintColor={color}
-                size={22}
-              />
+              <AppIcon name="settings" color={color} size={Dimensions.tabBarIcon} />
             ),
           }}
         />

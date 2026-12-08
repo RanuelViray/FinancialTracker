@@ -2,17 +2,17 @@ import type { PropsWithChildren } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AppIcon, type AppIconName } from '@/components/AppIcon';
-import { ACCOUNT_TYPE_LABELS, type Account, type AccountIcon } from '@/types/finance';
-import { BorderRadius, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
+import { ACCOUNT_TYPE_LABELS, type Account, type AccountIcon } from '@/types/finance';
 import { formatVisibleCentavos } from '@/utils/privacy';
 
 const iconNames: Record<AccountIcon, AppIconName> = {
   wallet: 'wallet',
-  bank: 'accounts',
-  cash: 'wallet',
-  card: 'accounts',
+  bank: 'bank',
+  cash: 'cash',
+  card: 'card',
 };
 
 type AccountListItemProps = PropsWithChildren<{
@@ -25,18 +25,17 @@ export function AccountListItem({ account, onPress, children }: AccountListItemP
   const { preferences } = useAppPreferences();
   const iconColor = account.color;
   const balance = formatVisibleCentavos(account.balanceCentavos, preferences.hideBalances);
+  const classification = account.classification === 'CURRENT' ? 'Current' : 'Savings';
+  const accountType = ACCOUNT_TYPE_LABELS[account.accountType];
 
   return (
-    <View
-      style={[
-        styles.container,
-        { backgroundColor: colors.surface, borderColor: colors.border },
-      ]}>
+    <View style={[styles.container, { borderBottomColor: colors.divider }]}>
       <Pressable
         accessibilityRole={onPress ? 'button' : undefined}
         accessibilityLabel={`${account.name}, ${
           preferences.hideBalances ? 'balance hidden' : `balance ${balance}`
-        }`}
+        }, ${accountType}, ${classification}${account.isArchived ? ', archived' : ''}`}
+        accessibilityState={onPress ? { disabled: false } : undefined}
         disabled={!onPress}
         onPress={onPress}
         style={({ pressed }) => [styles.account, pressed && styles.pressed]}>
@@ -54,12 +53,14 @@ export function AccountListItem({ account, onPress, children }: AccountListItemP
             {account.name}
           </Text>
           <Text style={[styles.detail, { color: colors.textSecondary }]} numberOfLines={1}>
-            {ACCOUNT_TYPE_LABELS[account.accountType]} ·{' '}
-            {account.classification === 'CURRENT' ? 'Current' : 'Savings'}
-            {account.isArchived ? ' · Archived' : ''}
+            {accountType} · {classification}{account.isArchived ? ' · Archived' : ''}
           </Text>
         </View>
-        <Text style={[styles.balance, { color: colors.text }]} numberOfLines={1}>
+        <Text
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+          style={[styles.balance, { color: colors.text }]}
+          numberOfLines={1}>
           {balance}
         </Text>
       </Pressable>
@@ -70,21 +71,19 @@ export function AccountListItem({ account, onPress, children }: AccountListItemP
 
 const styles = StyleSheet.create({
   container: {
-    borderWidth: 1,
-    borderRadius: BorderRadius.medium,
-    overflow: 'hidden',
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   account: {
-    minHeight: 76,
-    paddingHorizontal: Spacing.md,
+    minHeight: Dimensions.touchTarget + Spacing.md,
+    paddingHorizontal: Spacing.xxs,
     paddingVertical: Spacing.sm,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
   },
   iconWrap: {
-    width: 40,
-    height: 40,
+    width: Dimensions.accountAvatar,
+    height: Dimensions.accountAvatar,
     borderRadius: BorderRadius.pill,
     alignItems: 'center',
     justifyContent: 'center',
@@ -94,6 +93,7 @@ const styles = StyleSheet.create({
   },
   copy: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   name: {
@@ -104,7 +104,9 @@ const styles = StyleSheet.create({
   },
   balance: {
     ...Typography.bodyEmphasis,
-    flexShrink: 1,
+    maxWidth: '48%',
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   pressed: {
     opacity: 0.75,

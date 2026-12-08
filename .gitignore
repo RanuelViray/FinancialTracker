@@ -60,6 +60,9 @@ key.properties
 *-shm
 *.ftbackup
 *.csv
+# This encrypted v1 backup is deterministic synthetic test data, not a user backup.
+!src/services/__tests__/fixtures/
+!src/services/__tests__/fixtures/financialtracker-encrypted-backup-v1.ftbackup
 
 # Logs, editor state, and temporary files
 npm-debug.log*

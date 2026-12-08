@@ -763,8 +763,12 @@ function SummaryLine({
   const { preferences } = useAppPreferences();
   const sign = prefix ?? (signed && amount > 0 ? '+' : '');
   return (
-    <View style={styles.summaryLine}>
+    <View
+      accessible
+      accessibilityLabel={`${label}, ${preferences.hideBalances ? 'amount hidden' : `${sign}${formatVisibleCentavos(amount, false)}`}`}
+      style={styles.summaryLine}>
       <Text
+        accessible={false}
         style={[
           emphasis ? styles.summaryLabelEmphasis : styles.summaryLabel,
           { color: emphasis ? colors.text : colors.textSecondary },
@@ -772,6 +776,10 @@ function SummaryLine({
         {label}
       </Text>
       <Text
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
+        numberOfLines={1}
+        accessible={false}
         style={[
           emphasis ? styles.summaryAmountEmphasis : styles.summaryAmount,
           { color: color ?? colors.text },
@@ -797,6 +805,7 @@ function FilterControl({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Choose ${label.toLowerCase()} filter`}
+      accessibilityState={{ selected }}
       onPress={onPress}
       style={[
         styles.filterChip,
@@ -854,7 +863,7 @@ function MonthYearSelector({
       onRequestClose={onClose}
       transparent
       visible={visible}>
-      <View style={styles.modalOverlay}>
+      <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close month selector"
@@ -954,7 +963,7 @@ function SelectionModal({
       onRequestClose={onClose}
       transparent
       visible={visible}>
-      <View style={styles.modalOverlay}>
+      <View style={[styles.modalOverlay, { backgroundColor: colors.overlay }]}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close filter options"
@@ -979,7 +988,7 @@ function SelectionModal({
                     { borderBottomColor: colors.border },
                   ]}>
                   <Text style={[styles.modalOptionText, { color: colors.text }]}>{item.label}</Text>
-                  {selected ? <AppIcon name="history" color={colors.primary} size={18} /> : null}
+                  {selected ? <AppIcon name="check" color={colors.primary} size={18} /> : null}
                 </Pressable>
               );
             }}
@@ -1057,7 +1066,7 @@ const styles = StyleSheet.create({
   },
   currentMonthButton: {
     alignSelf: 'flex-end',
-    minHeight: 36,
+    minHeight: 44,
     justifyContent: 'center',
   },
   linkText: {
@@ -1096,7 +1105,10 @@ const styles = StyleSheet.create({
   },
   summaryAmount: {
     ...Typography.bodyEmphasis,
-    flexShrink: 0,
+    fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+    maxWidth: '54%',
+    textAlign: 'right',
   },
   summaryLabelEmphasis: {
     ...Typography.bodyEmphasis,
@@ -1104,7 +1116,10 @@ const styles = StyleSheet.create({
   },
   summaryAmountEmphasis: {
     ...Typography.bodyEmphasis,
-    flexShrink: 0,
+    fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+    maxWidth: '54%',
+    textAlign: 'right',
   },
   summaryDivider: {
     height: StyleSheet.hairlineWidth,
@@ -1136,7 +1151,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.xs,
   },
   clearSearch: {
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
     paddingHorizontal: Spacing.xs,
   },
@@ -1153,7 +1168,7 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
   },
   filterChip: {
-    minHeight: 38,
+    minHeight: 44,
     maxWidth: '100%',
     borderWidth: 1,
     borderRadius: BorderRadius.pill,
@@ -1176,7 +1191,7 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
   },
   typeChip: {
-    minHeight: 34,
+    minHeight: 44,
     borderWidth: 1,
     borderRadius: BorderRadius.pill,
     justifyContent: 'center',
@@ -1187,7 +1202,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   clearFilters: {
-    minHeight: 36,
+    minHeight: 44,
     alignSelf: 'flex-end',
     justifyContent: 'center',
   },
@@ -1222,7 +1237,6 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     padding: Spacing.lg,
-    backgroundColor: 'rgba(0, 0, 0, 0.38)',
   },
   modalPanel: {
     width: '100%',

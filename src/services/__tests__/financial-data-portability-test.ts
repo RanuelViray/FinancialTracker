@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Install test doubles before importing services. */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createSQLiteTestDatabase } from '@/test-utils/SQLiteTestDatabase';
 import { initializeDatabase } from '@/database/migrations';
 import type { SQLiteDatabase } from 'expo-sqlite';
@@ -116,6 +118,10 @@ const { readFinancialDataSnapshot } =
 
 const PASSWORD = 'a sufficiently long backup passphrase';
 const ACCOUNT_CREATED = '2024-01-01T00:00:00.000Z';
+const LEGACY_BACKUP_FIXTURE = readFileSync(
+  join(__dirname, 'fixtures', 'financialtracker-encrypted-backup-v1.ftbackup'),
+  'utf8',
+);
 
 async function createDatabase() {
   const testDatabase = createSQLiteTestDatabase();
@@ -153,6 +159,30 @@ async function insertAccount(
 }
 
 describe('financial data portability', () => {
+  it('restores a legacy FinancialTracker v1 encrypted backup fixture', async () => {
+    const database = await createDatabase();
+    try {
+      const validated = await inspectEncryptedFinancialBackup(LEGACY_BACKUP_FIXTURE, PASSWORD);
+      expect(validated.preview).toMatchObject({ accounts: 1, transactions: 1, balanceCentavos: 1000 });
+
+      await restoreFinancialData(database.db, validated);
+      const restored = await readFinancialDataSnapshot(database.db);
+      expect(restored.accounts).toMatchObject([
+        {
+          id: 'cash',
+          name: 'Everyday account',
+          account_type: 'PHYSICAL_CASH',
+          classification: 'CURRENT',
+        },
+      ]);
+      expect(restored.transactions).toMatchObject([
+        { id: 'opening-cash', type: 'OPENING_BALANCE', amount_centavos: 1000 },
+      ]);
+    } finally {
+      database.close();
+    }
+  });
+
   it('encrypts and validates backups, rejecting wrong passphrases and tampering', async () => {
     const database = await createDatabase();
     try {
@@ -164,20 +194,29 @@ describe('financial data portability', () => {
       );
 
       const inspected = await inspectEncryptedFinancialBackup(serialized, PASSWORD);
+      const envelope = JSON.parse(serialized) as Record<string, unknown>;
+      expect(envelope).toMatchObject({
+        format: 'financialtracker-encrypted-backup',
+        formatVersion: 1,
+        kdf: 'PBKDF2-HMAC-SHA256',
+        iterations: 600_000,
+        cipher: 'AES-256-GCM',
+      });
       expect(inspected.preview).toEqual({
         accounts: 1,
         transactions: 1,
         voidedTransactions: 0,
         revisions: 0,
+        balanceCentavos: 1000,
       });
       await expect(
         inspectEncryptedFinancialBackup(serialized, 'a different backup passphrase'),
       ).rejects.toThrow('Check the passphrase and file integrity');
 
-      const envelope = JSON.parse(serialized) as { payload: string };
-      envelope.payload = `${envelope.payload[0] === 'A' ? 'B' : 'A'}${envelope.payload.slice(1)}`;
+      const tamperedEnvelope = JSON.parse(serialized) as { payload: string };
+      tamperedEnvelope.payload = `${tamperedEnvelope.payload[0] === 'A' ? 'B' : 'A'}${tamperedEnvelope.payload.slice(1)}`;
       await expect(
-        inspectEncryptedFinancialBackup(JSON.stringify(envelope), PASSWORD),
+        inspectEncryptedFinancialBackup(JSON.stringify(tamperedEnvelope), PASSWORD),
       ).rejects.toThrow('Check the passphrase and file integrity');
     } finally {
       database.close();

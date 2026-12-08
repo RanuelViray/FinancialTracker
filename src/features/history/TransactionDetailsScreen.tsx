@@ -4,18 +4,18 @@ import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Platform,
   StyleSheet,
   Text,
-  ToastAndroid,
   View,
 } from 'react-native';
 
 import { ActionButton } from '@/components/ActionButton';
 import { AppPage } from '@/components/AppPage';
+import { ModalHeader } from '@/components/ModalHeader';
 import { SectionHeading } from '@/components/SectionHeading';
 import { BorderRadius, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { useAppFeedback } from '@/providers/app-feedback-provider';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
 import {
   getTransactionById,
@@ -62,6 +62,7 @@ export function TransactionDetailsScreen({
 }: TransactionDetailsScreenProps) {
   const db = useSQLiteContext();
   const { colors } = useAppTheme();
+  const { showSuccess } = useAppFeedback();
   const { preferences } = useAppPreferences();
   const [transaction, setTransaction] = useState<TransactionHistoryRecord | null>(null);
   const [revisions, setRevisions] = useState<TransactionRevision[]>([]);
@@ -126,11 +127,7 @@ export function TransactionDetailsScreen({
         await deleteFinancialTransaction(db, transactionId);
         const message = 'Transaction deleted. Balances and reports were recalculated.';
         router.back();
-        if (Platform.OS === 'android') {
-          ToastAndroid.show(message, ToastAndroid.SHORT);
-        } else {
-          Alert.alert('Deleted', message);
-        }
+        showSuccess(message);
       } catch (deleteError) {
         Alert.alert(
           'Unable to delete transaction',
@@ -178,8 +175,14 @@ export function TransactionDetailsScreen({
 
   return (
     <AppPage
-      title="Transaction details"
-      subtitle={transaction ? transactionLabel(transaction) : 'Local financial record'}>
+      topBar={
+        <ModalHeader
+          title="Transaction details"
+          subtitle={transaction ? transactionLabel(transaction) : 'Local financial record'}
+          closeLabel="Back"
+          closeDisabled={busy}
+        />
+      }>
       {loading ? (
         <ActivityIndicator color={colors.primary} />
       ) : error && !transaction ? (
@@ -202,6 +205,7 @@ export function TransactionDetailsScreen({
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
+              accessibilityRole="text"
               style={[styles.amount, { color: isDeleted ? colors.textSecondary : amountColor }]}
               accessibilityLabel={
                 preferences.hideBalances
@@ -420,6 +424,7 @@ const styles = StyleSheet.create({
   },
   amount: {
     ...Typography.amount,
+    maxWidth: '100%',
   },
   accountText: {
     ...Typography.body,

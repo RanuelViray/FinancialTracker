@@ -34,7 +34,17 @@ const emptyMonthlySummary: MonthlyFinancialSummary = {
   closingBalanceCentavos: 0,
 };
 
-export function useFinanceSnapshot(includeArchived = false) {
+export type FinanceSnapshotOptions = {
+  includeArchived?: boolean;
+  includeRecentTransactions?: boolean;
+  includeMonthlySummary?: boolean;
+};
+
+export function useFinanceSnapshot({
+  includeArchived = false,
+  includeRecentTransactions = true,
+  includeMonthlySummary = true,
+}: FinanceSnapshotOptions = {}) {
   const db = useSQLiteContext();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [recentTransactions, setRecentTransactions] = useState<FinancialTransaction[]>([]);
@@ -58,12 +68,16 @@ export function useFinanceSnapshot(includeArchived = false) {
           measurePinStage('dashboard_accounts_query', () =>
             getAccounts(db, includeArchived),
           ),
-          measurePinStage('dashboard_recent_transactions_query', () =>
-            getRecentTransactions(db, 5),
-          ),
-          measurePinStage('dashboard_month_summary_query', () =>
-            getMonthlyFinancialSummary(db, monthRange.startInclusive, monthRange.endExclusive),
-          ),
+          includeRecentTransactions
+            ? measurePinStage('dashboard_recent_transactions_query', () =>
+                getRecentTransactions(db, 5),
+              )
+            : Promise.resolve([]),
+          includeMonthlySummary
+            ? measurePinStage('dashboard_month_summary_query', () =>
+                getMonthlyFinancialSummary(db, monthRange.startInclusive, monthRange.endExclusive),
+              )
+            : Promise.resolve(emptyMonthlySummary),
         ]);
         if (isCurrent()) {
           setAccounts(nextAccounts);
@@ -86,7 +100,7 @@ export function useFinanceSnapshot(includeArchived = false) {
         }
       }
     },
-    [db, includeArchived],
+    [db, includeArchived, includeMonthlySummary, includeRecentTransactions],
   );
 
   const refresh = useCallback(() => loadSnapshot(), [loadSnapshot]);
