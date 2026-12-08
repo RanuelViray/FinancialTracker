@@ -150,14 +150,10 @@ Expo dependencies, but no Ranpon backend or online financial service is configur
   [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4). No forced fix was
   applied because the suggested remediation can require breaking or Expo-incompatible package
   changes. Re-run the audit before each release and review SDK-compatible updates.
-- The root [LICENSE](./LICENSE) is the MIT license from the Expo starter template. It does not
-  settle the license for Ranpon's source code or branding. The previous v1.0.0-beta.1 GitHub release
-  described Ranpon as MIT-licensed, while this repository's current notice says that grant was not
-  confirmed. Resolve this inconsistency before distributing source under a project license. No
-  project license has been selected here. Third-party asset attribution is recorded in
-  [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
-- Git history contains identifying author metadata. Review and explicitly approve publishing that
-  history, or prepare a clean public history, before pushing this repository.
+- The project source and Ranpon branding are licensed under MIT; see [LICENSE](./LICENSE).
+  Third-party materials retain their respective licenses and notices in
+  [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) and `LICENSES/`.
+- Git history is preserved for this release and includes maintainer author metadata.
 
 ## Technology
 
@@ -170,8 +166,6 @@ Expo dependencies, but no Ranpon backend or online financial service is configur
 
 ## License
 
-The checked-in root `LICENSE` currently carries Expo's MIT license text from the original starter
-project. It has not been changed or reinterpreted as a license grant for Ranpon. Confirm the
-project's ownership and intended license before making the repository public. Third-party notices
-do not grant rights to Ranpon source code or branding. Historical release notes retain the original
-FinancialTracker name where they document the earlier release state.
+The project source and Ranpon branding are licensed under MIT by Ranuel Glenn Viray. Expo starter
+material and Material Symbols retain their separate third-party licenses in `LICENSES/`. Historical
+release notes retain the FinancialTracker name where they document the earlier release state.

@@ -4,16 +4,15 @@
 
 The Android and web symbol font is Material Symbols from Google Fonts, distributed through
 `@expo-google-fonts/material-symbols`. The font is licensed under Apache License 2.0. The complete
-license text is included in [`LICENSES/Apache-2.0-Material-Symbols.txt`](./LICENSES/Apache-2.0-Material-Symbols.txt).
-The npm package wrapper has a separate MIT license; see that package's license files and
-[`LICENSE`](./LICENSE).
+Apache license text is included in
+[`LICENSES/Apache-2.0-Material-Symbols.txt`](./LICENSES/Apache-2.0-Material-Symbols.txt). The npm
+package wrapper is licensed MIT AND Apache-2.0; its MIT text is included in
+[`LICENSES/Expo-Google-Fonts-MIT.txt`](./LICENSES/Expo-Google-Fonts-MIT.txt).
 
-This notice concerns the third-party font only. It does not change or grant a license to Ranpon's
-source code, name, or approved application artwork.
+## Expo starter material
 
-## Expo starter icon source
-
-The unused `assets/expo.icon/` icon-design files are inherited from the Expo starter and are not
-referenced by the current app configuration. The root `LICENSE` retains Expo's MIT notice; that
-license does not grant Expo trademark rights. The configured Ranpon launcher and splash artwork
-are separate project assets.
+Material derived from the Expo starter retains Expo's MIT notice in
+[`LICENSES/Expo-Starter-MIT.txt`](./LICENSES/Expo-Starter-MIT.txt). This third-party notice does not
+grant Expo trademark rights. The unused `assets/expo.icon/` design files are not referenced by the
+current app configuration. Ranpon's source code and branding are covered by the project MIT license
+in the root [`LICENSE`](./LICENSE); third-party works remain under their respective licenses.

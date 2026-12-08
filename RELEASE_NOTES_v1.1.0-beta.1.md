@@ -56,7 +56,6 @@ The tested artifact is `Ranpon-v1.1.0-beta.1.apk` (148,961,553 bytes), SHA-256
 - SQLite records are not encrypted at rest by this app.
 - A forgotten PIN cannot be bypassed or reset in-app; keep a verified encrypted backup.
 - Performance work is described above; no quantitative improvement has been measured.
-- The project license for Ranpon source code and branding has not been confirmed. The root MIT
-  license is inherited from the Expo starter. The prior GitHub release says MIT, but that grant is
-  not confirmed in the current project documentation. Do not interpret the root file as an approved
-  license grant for Ranpon.
+- Ranpon source code and branding are licensed under the project MIT license in `LICENSE`. Expo
+  starter material and Material Symbols retain their separate third-party license notices under
+  `LICENSES/`.
