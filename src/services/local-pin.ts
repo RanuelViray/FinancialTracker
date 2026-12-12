@@ -1,6 +1,8 @@
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
+import { hasFinancialDatabaseFiles } from '@/services/financial-database-files';
 import { derivePinHash, PIN_DERIVATION_ITERATIONS } from '@/services/pin-derivation';
 import { isDevelopmentVariant } from '@/utils/app-variant';
 import {
@@ -9,6 +11,12 @@ import {
   recordPinDuration,
   withPinDeadline,
 } from '@/utils/pin-performance';
+import {
+  resolvePinBootstrapDecision,
+  type PersistedPinState,
+  type PinBootstrapDecision,
+  type PinCredentialState,
+} from '@/services/pin-bootstrap-state';
 
 const IS_DEV_VARIANT = isDevelopmentVariant();
 const PIN_STORAGE_KEY_V1 = IS_DEV_VARIANT
@@ -17,6 +25,9 @@ const PIN_STORAGE_KEY_V1 = IS_DEV_VARIANT
 const PIN_STORAGE_KEY_V2 = IS_DEV_VARIANT
   ? 'financialtracker.dev.local-pin.v2'
   : 'financialtracker.local-pin.v2';
+const PIN_STATE_STORAGE_KEY = IS_DEV_VARIANT
+  ? 'financialtracker.dev.local-pin-state.v1'
+  : 'financialtracker.local-pin-state.v1';
 const MAX_PIN_FAILURES_BEFORE_DELAY = 5;
 const INITIAL_RETRY_DELAY_MS = 30_000;
 const MAX_RETRY_DELAY_MS = 30 * 60_000;
@@ -33,6 +44,14 @@ type PinCredential = {
 
 let pendingVerification: Promise<PinVerification> | null = null;
 
+function setPinCredential(key: string, value: string): Promise<void> {
+  return Platform.OS === 'ios'
+    ? SecureStore.setItemAsync(key, value, {
+        keychainAccessible: SecureStore.WHEN_UNLOCKED,
+      })
+    : SecureStore.setItemAsync(key, value);
+}
+
 export type PinSetupStage =
   | 'preferences'
   | 'checking'
@@ -46,6 +65,40 @@ export type PinStatus = {
   failedAttempts: number;
   retryAt: number | null;
 };
+
+export type PinBootstrapStatus = {
+  decision: PinBootstrapDecision;
+  pinStatus: PinStatus;
+};
+
+const PIN_STATES = new Set([
+  'disabled',
+  'enabled',
+  'setup-in-progress',
+  'removal-in-progress',
+]);
+
+async function readPersistedPinState(): Promise<PersistedPinState | null> {
+  const value = await secureStoreStage('pin_state_read', () =>
+    SecureStore.getItemAsync(PIN_STATE_STORAGE_KEY),
+  );
+  if (value === null) {
+    return null;
+  }
+  return PIN_STATES.has(value) ? (value as PersistedPinState) : 'corrupt';
+}
+
+async function writePersistedPinState(state: Exclude<PersistedPinState, 'corrupt'>): Promise<void> {
+  await secureStoreStage('pin_state_write', () =>
+    setPinCredential(PIN_STATE_STORAGE_KEY, state),
+  );
+  const stored = await secureStoreStage('pin_state_verify', () =>
+    SecureStore.getItemAsync(PIN_STATE_STORAGE_KEY),
+  );
+  if (stored !== state) {
+    throw new Error('The saved application PIN state could not be verified. Access remains locked.');
+  }
+}
 
 export type PinVerification = {
   success: boolean;
@@ -172,7 +225,7 @@ async function writeCredential(
   verifyReadBack: boolean,
 ): Promise<void> {
   await secureStoreStage('secure_store_write', () =>
-    SecureStore.setItemAsync(key, JSON.stringify(credential)),
+    setPinCredential(key, JSON.stringify(credential)),
   );
   if (!verifyReadBack) {
     return;
@@ -271,6 +324,47 @@ export async function getPinStatus(now = Date.now()): Promise<PinStatus> {
   );
 }
 
+export async function resolvePinBootstrapStatus(
+  databaseFilesExist: boolean,
+  now = Date.now(),
+): Promise<PinBootstrapStatus> {
+  const persistedState = await readPersistedPinState();
+  let credential: PinCredential | null = null;
+  let credentialState: PinCredentialState = 'missing';
+  try {
+    credential = await readCredential();
+    credentialState = credential ? 'present' : 'missing';
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (/^Saved PIN information (is unreadable|is invalid)/.test(message)) {
+      credentialState = 'corrupt';
+    } else {
+      throw error;
+    }
+  }
+
+  let decision = resolvePinBootstrapDecision({
+    databaseFilesExist,
+    persistedState,
+    credentialState,
+  });
+  if (decision === 'fresh-no-pin') {
+    // Persist the opt-out before opening/creating a database. If the process stops,
+    // the next launch can distinguish this deliberate state from credential loss.
+    await writePersistedPinState('disabled');
+    decision = 'no-pin';
+  }
+
+  return {
+    decision,
+    pinStatus: {
+      configured: credential !== null,
+      failedAttempts: credential?.failedAttempts ?? 0,
+      retryAt: credential?.retryAt && credential.retryAt > now ? credential.retryAt : null,
+    },
+  };
+}
+
 export async function createLocalPin(
   pin: string,
   onProgress?: PinSetupProgress,
@@ -281,7 +375,24 @@ export async function createLocalPin(
   if (current) {
     throw new Error('PIN protection is already enabled.');
   }
-  await saveNewCredential(pin, onProgress);
+  const previousState = await readPersistedPinState();
+  await writePersistedPinState('setup-in-progress');
+  try {
+    await saveNewCredential(pin, onProgress);
+    await writePersistedPinState('enabled');
+  } catch (error) {
+    // Undo a completed, ordinary setup failure only when SecureStore confirms
+    // that no credential remains. A process interruption leaves setup-in-progress
+    // and is handled by the recovery gate on the next launch.
+    try {
+      if ((await readCredential()) === null && previousState !== 'corrupt') {
+        await writePersistedPinState(previousState ?? 'disabled');
+      }
+    } catch {
+      // Preserve the transitional marker if cleanup/status verification is uncertain.
+    }
+    throw error;
+  }
 }
 
 async function performPinVerification(
@@ -305,12 +416,13 @@ async function performPinVerification(
         await migrateLegacyCredential(credential);
       } else {
         await secureStoreStage('secure_store_reset_attempts', () =>
-          SecureStore.setItemAsync(
+          setPinCredential(
             PIN_STORAGE_KEY_V2,
             JSON.stringify({ ...credential, failedAttempts: 0, retryAt: null }),
           ),
         );
       }
+      await writePersistedPinState('enabled');
       return { success: true, retryAt: null };
     }
 
@@ -318,7 +430,7 @@ async function performPinVerification(
     const retryAt = calculatePinRetryAt(failedAttempts, now);
     const key = credential.version === 1 ? PIN_STORAGE_KEY_V1 : PIN_STORAGE_KEY_V2;
     await secureStoreStage('secure_store_record_failure', () =>
-      SecureStore.setItemAsync(
+      setPinCredential(
         key,
         JSON.stringify({ ...credential, failedAttempts, retryAt }),
       ),
@@ -374,6 +486,7 @@ export async function disableLocalPin(
 ): Promise<PinVerification> {
   const verification = await verifyLocalPin(currentPin, now);
   if (verification.success) {
+    await writePersistedPinState('removal-in-progress');
     await measurePinStage('secure_store_disable', async () => {
       await secureStoreStage('secure_store_disable_legacy', () =>
         SecureStore.deleteItemAsync(PIN_STORAGE_KEY_V1),
@@ -382,6 +495,65 @@ export async function disableLocalPin(
         SecureStore.deleteItemAsync(PIN_STORAGE_KEY_V2),
       );
     });
+    await writePersistedPinState('disabled');
   }
   return verification;
+}
+
+/**
+ * Removes an iOS Keychain PIN only for a fresh install with no SQLite database or sidecars.
+ * Existing or uninspectable database files always keep the normal PIN gate in place.
+ */
+export async function resetOrphanedIOSPin(): Promise<void> {
+  if (Platform.OS !== 'ios') {
+    throw new Error('Orphaned Keychain PIN recovery is available only on iOS.');
+  }
+  const credential = await readCredential();
+  if (!credential) {
+    return;
+  }
+  if (hasFinancialDatabaseFiles()) {
+    throw new Error('Local financial data was found. Verify the PIN to continue.');
+  }
+
+  await writePersistedPinState('removal-in-progress');
+  await secureStoreStage('secure_store_recovery_legacy', () =>
+    SecureStore.deleteItemAsync(PIN_STORAGE_KEY_V1),
+  );
+  await secureStoreStage('secure_store_recovery_current', () =>
+    SecureStore.deleteItemAsync(PIN_STORAGE_KEY_V2),
+  );
+
+  if (await readCredential()) {
+    throw new Error('The saved PIN could not be cleared. Access remains locked.');
+  }
+  await writePersistedPinState('disabled');
+}
+
+/** Called only after an explicit, confirmed deletion of the local database files. */
+export async function completeExplicitPinRecoveryReset(): Promise<void> {
+  await secureStoreStage('secure_store_recovery_legacy', () =>
+    SecureStore.deleteItemAsync(PIN_STORAGE_KEY_V1),
+  );
+  await secureStoreStage('secure_store_recovery_current', () =>
+    SecureStore.deleteItemAsync(PIN_STORAGE_KEY_V2),
+  );
+  if (await readCredential()) {
+    throw new Error('The saved PIN could not be cleared. Access remains locked.');
+  }
+  await writePersistedPinState('disabled');
+}
+
+/** Remove inconsistent credentials only after a validated backup is about to replace the DB. */
+export async function preparePinReconfigurationAfterBackupRestore(): Promise<void> {
+  await writePersistedPinState('setup-in-progress');
+  await secureStoreStage('secure_store_restore_legacy', () =>
+    SecureStore.deleteItemAsync(PIN_STORAGE_KEY_V1),
+  );
+  await secureStoreStage('secure_store_restore_current', () =>
+    SecureStore.deleteItemAsync(PIN_STORAGE_KEY_V2),
+  );
+  if (await readCredential()) {
+    throw new Error('The previous PIN credential could not be cleared. Access remains locked.');
+  }
 }

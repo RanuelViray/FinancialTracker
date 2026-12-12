@@ -321,9 +321,12 @@ const styles = StyleSheet.create({
   },
   filters: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: Spacing.xs,
   },
   filter: {
+    flexGrow: 1,
+    flexShrink: 0,
     minHeight: Dimensions.touchTarget,
     borderWidth: 1,
     borderRadius: BorderRadius.pill,

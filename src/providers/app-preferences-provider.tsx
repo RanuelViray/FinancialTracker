@@ -13,6 +13,7 @@ import {
 import { AppState, Platform } from 'react-native';
 
 import { getAppPreferences, setAppPreference } from '@/repositories/preferences-repository';
+import { applyBackgroundPrivacyProtection } from '@/services/platform-privacy';
 import {
   changeLocalPin,
   createLocalPin,
@@ -143,6 +144,7 @@ export function AppPreferencesProvider({
         } else {
           await ScreenCapture.allowScreenCaptureAsync('financialtracker-preference');
         }
+        await applyBackgroundPrivacyProtection(preferences.backgroundPrivacy);
         if (active) {
           setScreenCaptureError(null);
         }
@@ -160,7 +162,7 @@ export function AppPreferencesProvider({
     return () => {
       active = false;
     };
-  }, [preferences.screenCaptureProtection, ready]);
+  }, [preferences.backgroundPrivacy, preferences.screenCaptureProtection, ready]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {

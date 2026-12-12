@@ -26,7 +26,7 @@ jest.doMock('@/hooks/use-app-theme', () => ({
 const { ActionButton } = require('@/components/ActionButton') as typeof import('@/components/ActionButton');
 
 describe('equal quick action buttons', () => {
-  it('keeps equal fixed height and supports its full accessibility label', async () => {
+  it('keeps equal minimum heights and supports its full accessibility label', async () => {
     const onPress = jest.fn();
     const view = await render(
       <>
@@ -71,7 +71,7 @@ describe('equal quick action buttons', () => {
       return [flattened.height, flattened.minHeight];
     });
 
-    expect(dimensions).toEqual([[92, 92], [92, 92], [92, 92]]);
+    expect(dimensions).toEqual([[undefined, 92], [undefined, 92], [undefined, 92]]);
     await fireEvent.press(buttons[0]);
     expect(onPress).toHaveBeenCalledTimes(1);
   });

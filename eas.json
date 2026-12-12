@@ -11,8 +11,34 @@
         "buildType": "apk",
         "autoIncrement": "versionCode"
       },
+      "ios": {
+        "image": "sdk-58"
+      },
       "env": {
         "APP_VARIANT": "development"
+      }
+    },
+    "ios-simulator": {
+      "extends": "development",
+      "ios": {
+        "image": "sdk-58",
+        "simulator": true
+      }
+    },
+    "ios-simulator-standalone": {
+      "extends": "ios-simulator",
+      "developmentClient": false,
+      "ios": {
+        "image": "sdk-58",
+        "simulator": true
+      }
+    },
+    "ios-internal": {
+      "extends": "development",
+      "distribution": "internal",
+      "ios": {
+        "image": "sdk-58",
+        "simulator": false
       }
     },
     "preview": {
@@ -32,6 +58,14 @@
       "autoIncrement": true,
       "env": {
         "APP_VARIANT": "production"
+      }
+    },
+    "ios-production": {
+      "extends": "production",
+      "distribution": "store",
+      "ios": {
+        "image": "sdk-58",
+        "simulator": false
       }
     }
   },

@@ -15,6 +15,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ActionButton } from '@/components/ActionButton';
 import { AppIcon } from '@/components/AppIcon';
@@ -682,7 +683,7 @@ function AccountPicker({
         <AppIcon name="chevronDown" color={colors.textSecondary} size={20} />
       </Pressable>
       <Modal animationType="slide" onRequestClose={() => setVisible(false)} transparent={false} visible={visible}>
-        <View style={[styles.accountModal, { backgroundColor: colors.background }]}>
+        <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={[styles.accountModal, { backgroundColor: colors.background }]}>
           <ModalHeader title={`Choose ${label.toLowerCase()}`} closeLabel="Cancel" onClose={() => setVisible(false)} />
           <FlatList
             contentContainerStyle={styles.accountModalList}
@@ -723,7 +724,7 @@ function AccountPicker({
             initialNumToRender={10}
             maxToRenderPerBatch={10}
           />
-        </View>
+        </SafeAreaView>
       </Modal>
       {error ? <FieldError message={error} /> : null}
     </View>

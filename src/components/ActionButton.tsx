@@ -191,7 +191,6 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
   },
   equalStackedButton: {
-    height: 92,
     minHeight: 92,
     alignSelf: 'stretch',
     justifyContent: 'center',
@@ -219,14 +218,11 @@ const styles = StyleSheet.create({
   },
   stackedLabel: {
     fontSize: 13,
-    lineHeight: 17,
     textAlign: 'center',
     maxWidth: '100%',
   },
   equalStackedLabel: {
     width: '100%',
-    minHeight: 34,
-    lineHeight: 17,
     textAlign: 'center',
     textAlignVertical: 'center',
   },

@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Image,
   Platform,
   Pressable,
@@ -18,6 +19,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/AppIcon';
+import { AuthenticationRecoveryGate } from '@/components/AuthenticationRecoveryGate';
 import { BrandOpeningAnimation } from '@/components/BrandOpeningAnimation';
 import { PinPad } from '@/components/PinPad';
 import { ViraveWordmark } from '@/components/ViraveWordmark';
@@ -27,13 +29,21 @@ import { useAppTheme } from '@/hooks/use-app-theme';
 import { AppPreferencesProvider, useAppPreferences } from '@/providers/app-preferences-provider';
 import { AppFeedbackProvider } from '@/providers/app-feedback-provider';
 import {
-  getPinStatus,
+  resolvePinBootstrapStatus,
   verifyLocalPin,
+  type PinBootstrapStatus,
   type PinStatus,
   type PinVerification,
 } from '@/services/local-pin';
+import { hasFinancialDatabaseFiles } from '@/services/financial-database-files';
+import {
+  canCommitPinAuthentication,
+  mayMountFinancialScreens,
+  type PinBootstrapDecision,
+} from '@/services/pin-bootstrap-state';
 import { isNativePinDerivationAvailable } from '@/services/pin-derivation';
 import { isDevelopmentVariant } from '@/utils/app-variant';
+import { financialFormScreenOptions } from '@/utils/financial-form-navigation';
 import { measurePinStage, pinPerformanceNow, recordPinDuration } from '@/utils/pin-performance';
 
 if (Platform.OS !== 'web') {
@@ -63,18 +73,47 @@ export default function RootLayout() {
 
 function SecurePinBootstrap() {
   const [pinStatus, setPinStatus] = useState<PinStatus | null>(null);
+  const [bootstrapDecision, setBootstrapDecision] = useState<PinBootstrapDecision | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
   const [authenticatedAt, setAuthenticatedAt] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
+  const authLifecycleGeneration = useRef(0);
+  const lastLifecycleState = useRef(AppState.currentState);
+
+  const retryBootstrap = () => {
+    setLoadError(null);
+    setPinStatus(null);
+    setBootstrapDecision(null);
+    setRetryCount((count) => count + 1);
+  };
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const previousState = lastLifecycleState.current;
+      lastLifecycleState.current = nextState;
+      if (nextState !== 'active') {
+        authLifecycleGeneration.current += 1;
+        return;
+      }
+      if (previousState !== 'active' && pinStatus === null && loadError === null) {
+        setRetryCount((count) => count + 1);
+      }
+    });
+    return () => subscription.remove();
+  }, [loadError, pinStatus]);
 
   useEffect(() => {
     let active = true;
-    void measurePinStage('secure_status_bootstrap', () => getPinStatus())
-      .then((status) => {
-        if (active) {
+    void measurePinStage('secure_status_bootstrap', async () => {
+      const databaseFilesExist = Platform.OS === 'web' ? true : hasFinancialDatabaseFiles();
+      return resolvePinBootstrapStatus(databaseFilesExist);
+    })
+      .then(({ decision, pinStatus: status }: PinBootstrapStatus) => {
+        if (active && AppState.currentState === 'active') {
           setPinStatus(status);
-          setAuthenticated(!status.configured);
+          setBootstrapDecision(decision);
+          setAuthenticated(decision === 'no-pin');
           setAuthenticatedAt(null);
           setLoadError(null);
         }
@@ -106,11 +145,7 @@ function SecurePinBootstrap() {
         <SystemChrome />
         <StartupError
           message={loadError}
-          onRetry={() => {
-            setLoadError(null);
-            setPinStatus(null);
-            setRetryCount((count) => count + 1);
-          }}
+          onRetry={retryBootstrap}
         />
       </>
     );
@@ -121,13 +156,29 @@ function SecurePinBootstrap() {
         <StartupStatus message="Checking secure PIN status…" />
       </>
     );
-  } else if (!authenticated) {
+  } else if (bootstrapDecision === null) {
+    appContent = (
+      <>
+        <SystemChrome />
+        <StartupStatus message="Resolving secure access state…" />
+      </>
+    );
+  } else if (bootstrapDecision === 'recovery-required') {
+    appContent = (
+      <AuthenticationRecoveryGate
+        reason="The app cannot determine whether a PIN was intentionally disabled or the saved credential was lost."
+        onRetry={retryBootstrap}
+        onComplete={retryBootstrap}
+      />
+    );
+  } else if (bootstrapDecision === 'pin-required' && !authenticated) {
     appContent = (
       <>
         <SystemChrome />
         <PinUnlockGate
           retryAt={pinStatus.retryAt}
           verify={async (pin) => {
+            const lifecycleGeneration = authLifecycleGeneration.current;
             const result = await verifyLocalPin(pin);
             setPinStatus((current) =>
               current
@@ -138,16 +189,25 @@ function SecurePinBootstrap() {
                   }
                 : current,
             );
-            if (result.success) {
+            if (
+              result.success &&
+              canCommitPinAuthentication(
+                lifecycleGeneration,
+                authLifecycleGeneration.current,
+                AppState.currentState === 'active',
+              )
+            ) {
               setAuthenticatedAt(pinPerformanceNow());
               setAuthenticated(true);
+            } else if (result.success) {
+              return { success: false, retryAt: result.retryAt };
             }
             return result;
           }}
         />
       </>
     );
-  } else {
+  } else if (mayMountFinancialScreens(bootstrapDecision, authenticated)) {
     appContent = (
       <Suspense fallback={<StartupStatus message="Opening your local finances…" />}>
         <SQLiteProvider
@@ -159,6 +219,13 @@ function SecurePinBootstrap() {
           </AppPreferencesProvider>
         </SQLiteProvider>
       </Suspense>
+    );
+  } else {
+    appContent = (
+      <>
+        <SystemChrome />
+        <StartupStatus message="Financial data stays hidden until secure access is resolved…" />
+      </>
     );
   }
 
@@ -241,14 +308,14 @@ function ApplicationRoot({ authenticatedAt }: { authenticatedAt: number | null }
         <AppFeedbackProvider>
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="account/new" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="account/new" options={financialFormScreenOptions} />
             <Stack.Screen name="account/[id]" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="account/[id]/edit" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="transaction/add" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="transaction/subtract" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="transaction/transfer" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="account/[id]/edit" options={financialFormScreenOptions} />
+            <Stack.Screen name="transaction/add" options={financialFormScreenOptions} />
+            <Stack.Screen name="transaction/subtract" options={financialFormScreenOptions} />
+            <Stack.Screen name="transaction/transfer" options={financialFormScreenOptions} />
             <Stack.Screen name="transaction/[id]" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="transaction/[id]/edit" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="transaction/[id]/edit" options={financialFormScreenOptions} />
           </Stack>
         </AppFeedbackProvider>
       </View>

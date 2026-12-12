@@ -1,5 +1,6 @@
 import type { ComponentRef, PropsWithChildren, ReactElement, ReactNode, RefObject } from 'react';
 import {
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -49,6 +50,7 @@ export function AppPage({
           },
         ]}
         keyboardShouldPersistTaps="always"
+        keyboardDismissMode={getAppPageKeyboardDismissMode(Platform.OS)}
         refreshControl={refreshControl}
         showsVerticalScrollIndicator={false}>
         {title ? (
@@ -72,6 +74,12 @@ export function AppPage({
 
 export function getPageHorizontalPadding(width: number): number {
   return width < 380 ? Spacing.md : Spacing.lg;
+}
+
+export function getAppPageKeyboardDismissMode(
+  platform: typeof Platform.OS,
+): 'interactive' | 'none' {
+  return platform === 'ios' ? 'interactive' : 'none';
 }
 
 export const sharedStyles = StyleSheet.create({

@@ -7,6 +7,7 @@ import {
   createLocalPin,
   disableLocalPin,
   getPinStatus,
+  resolvePinBootstrapStatus,
   verifyLocalPin,
 } from '@/services/local-pin';
 import { createSQLiteTestDatabase } from '@/test-utils/SQLiteTestDatabase';
@@ -14,6 +15,7 @@ import { createSQLiteTestDatabase } from '@/test-utils/SQLiteTestDatabase';
 const mockSecureValues = new Map<string, string>();
 const LEGACY_PIN_KEY = 'financialtracker.local-pin.v1';
 const CURRENT_PIN_KEY = 'financialtracker.local-pin.v2';
+const PIN_STATE_KEY = 'financialtracker.local-pin-state.v1';
 
 jest.mock('expo-secure-store', () => ({
   isAvailableAsync: jest.fn(async () => true),
@@ -95,6 +97,50 @@ describe('local PIN protection', () => {
 
     mockSecureValues.set(LEGACY_PIN_KEY, '{');
     await expect(getPinStatus()).rejects.toThrow('Saved PIN information is unreadable');
+  });
+
+  it('marks a genuine fresh install as intentionally unprotected before database creation', async () => {
+    await expect(resolvePinBootstrapStatus(false)).resolves.toMatchObject({ decision: 'no-pin' });
+    expect(mockSecureValues.get(PIN_STATE_KEY)).toBe('disabled');
+  });
+
+  it('sends legacy databases with missing or corrupted credentials to recovery', async () => {
+    await expect(resolvePinBootstrapStatus(true)).resolves.toMatchObject({
+      decision: 'recovery-required',
+    });
+    mockSecureValues.set(LEGACY_PIN_KEY, '{');
+    await expect(resolvePinBootstrapStatus(true)).resolves.toMatchObject({
+      decision: 'recovery-required',
+    });
+  });
+
+  it('preserves an intentional no-PIN marker for existing financial data', async () => {
+    mockSecureValues.set(PIN_STATE_KEY, 'disabled');
+    await expect(resolvePinBootstrapStatus(true)).resolves.toMatchObject({ decision: 'no-pin' });
+  });
+
+  it('fails closed on corrupted authentication metadata and retries SecureStore outages', async () => {
+    mockSecureValues.set(PIN_STATE_KEY, 'unknown-state');
+    await expect(resolvePinBootstrapStatus(true)).resolves.toMatchObject({
+      decision: 'recovery-required',
+    });
+
+    jest.mocked(SecureStore.isAvailableAsync).mockResolvedValueOnce(false);
+    await expect(resolvePinBootstrapStatus(true)).rejects.toThrow(
+      'Secure credential storage is unavailable',
+    );
+  });
+
+  it('requires a valid credential for protected and interrupted PIN states', async () => {
+    await createLocalPin('123456');
+    await expect(resolvePinBootstrapStatus(true)).resolves.toMatchObject({
+      decision: 'pin-required',
+      pinStatus: { configured: true },
+    });
+    mockSecureValues.delete(CURRENT_PIN_KEY);
+    await expect(resolvePinBootstrapStatus(true)).resolves.toMatchObject({
+      decision: 'recovery-required',
+    });
   });
 
   it('verifies and migrates an existing version 1 credential without changing its verifier', async () => {
@@ -229,7 +275,9 @@ describe('local PIN protection', () => {
   });
 
   it('removes a partial credential when SecureStore rejects its write', async () => {
-    jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('write failed'));
+    jest.mocked(SecureStore.setItemAsync)
+      .mockImplementationOnce(async (key, value) => { mockSecureValues.set(key, value); })
+      .mockRejectedValueOnce(new Error('write failed'));
 
     await expect(createLocalPin('123456')).rejects.toThrow('write failed');
     expect(await getPinStatus()).toMatchObject({ configured: false });
@@ -243,12 +291,14 @@ describe('local PIN protection', () => {
     derivePinHash.mockRejectedValueOnce(new Error('derivation failed'));
 
     await expect(createLocalPin('123456')).rejects.toThrow('derivation failed');
-    expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+    expect(jest.mocked(SecureStore.setItemAsync).mock.calls.some(([key]) => key === CURRENT_PIN_KEY)).toBe(false);
     expect(await getPinStatus()).toMatchObject({ configured: false });
   });
 
   it('fails explicitly when a partial credential cannot be removed', async () => {
-    jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error('write failed'));
+    jest.mocked(SecureStore.setItemAsync)
+      .mockImplementationOnce(async (key, value) => { mockSecureValues.set(key, value); })
+      .mockRejectedValueOnce(new Error('write failed'));
     jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(
       new Error('delete failed'),
     );

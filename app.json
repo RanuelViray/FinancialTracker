@@ -11,7 +11,7 @@
     "scheme": "financialtracker",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/branding/virave-android-icon.png"
+      "icon": "./assets/branding/ios/virave-ios-icon.png"
     },
     "android": {
       "allowBackup": false,
@@ -40,6 +40,12 @@
           "image": "./assets/branding/virave-splash-symbol.png",
           "imageWidth": 144,
           "resizeMode": "contain",
+          "ios": {
+            "backgroundColor": "#061B13",
+            "image": "./assets/branding/virave-splash-symbol.png",
+            "imageWidth": 144,
+            "resizeMode": "contain"
+          },
           "dark": {
             "backgroundColor": "#061B13",
             "image": "./assets/branding/virave-splash-symbol.png"

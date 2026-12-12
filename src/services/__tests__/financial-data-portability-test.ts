@@ -46,9 +46,7 @@ jest.doMock('expo-crypto', () => {
         cipher.final(),
       ]);
       return new TestSealedData(
-        Uint8Array.from(
-          Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]),
-        ),
+        Uint8Array.from(Buffer.concat([nonce, ciphertext, cipher.getAuthTag()])),
       );
     },
     aesDecryptAsync: async (
@@ -63,10 +61,10 @@ jest.doMock('expo-crypto', () => {
         bytes.subarray(0, 12),
       );
       decipher.setAAD(options.additionalData);
-      decipher.setAuthTag(bytes.subarray(12, 28));
+      decipher.setAuthTag(bytes.subarray(bytes.length - 16));
       return Uint8Array.from(
         Buffer.concat([
-          decipher.update(bytes.subarray(28)),
+          decipher.update(bytes.subarray(12, bytes.length - 16)),
           decipher.final(),
         ]),
       );
@@ -111,10 +109,16 @@ const {
   resetFinancialData,
   verifyFinancialDataIntegrity,
 } = require('@/services/financial-data-maintenance') as typeof import('@/services/financial-data-maintenance');
+const { getAccounts } =
+  require('@/repositories/account-repository') as typeof import('@/repositories/account-repository');
+const { getMonthlyFinancialSummary } =
+  require('@/repositories/transaction-repository') as typeof import('@/repositories/transaction-repository');
 const { createFinancialCsv } =
   require('@/services/financial-csv') as typeof import('@/services/financial-csv');
 const { readFinancialDataSnapshot } =
   require('@/services/financial-data') as typeof import('@/services/financial-data');
+const { calculateFinancialSummary } =
+  require('@/services/financial-calculations') as typeof import('@/services/financial-calculations');
 
 const PASSWORD = 'a sufficiently long backup passphrase';
 const ACCOUNT_CREATED = '2024-01-01T00:00:00.000Z';
@@ -290,6 +294,295 @@ describe('financial data portability', () => {
     } finally {
       source.close();
       destination.close();
+    }
+  });
+
+  it('round trips synthetic classifications, transfers, revisions, archives, deleted history, and monthly totals', async () => {
+    const source = await createDatabase();
+    const destination = await createDatabase();
+    const january = '2024-01-01T00:00:00.000Z';
+    const february = '2024-02-02T00:00:00.000Z';
+
+    async function addAccount(
+      id: string,
+      accountType: string,
+      classification: string,
+      opening: number,
+      state: 'active' | 'archived' | 'deleted' = 'active',
+    ) {
+      await source.db.runAsync(
+        `INSERT INTO accounts (
+          id, name, account_type, classification, color, icon, is_archived,
+          created_at, updated_at, archived_at, deleted_at
+        ) VALUES (?, ?, ?, ?, '#14532D', NULL, ?, ?, ?, ?, ?)`,
+        id,
+        `Synthetic ${id}`,
+        accountType,
+        classification,
+        state === 'archived' ? 1 : 0,
+        january,
+        state === 'active' ? january : february,
+        state === 'archived' ? february : null,
+        state === 'deleted' ? february : null,
+      );
+      await source.db.runAsync(
+        `INSERT INTO transactions (
+          id, type, account_id, related_account_id, amount_centavos,
+          occurred_at, created_at, note, category, updated_at, voided_at
+        ) VALUES (?, 'OPENING_BALANCE', ?, NULL, ?, ?, ?, NULL, NULL, NULL, NULL)`,
+        `opening-${id}`,
+        id,
+        opening,
+        january,
+        january,
+      );
+    }
+
+    async function addTransaction(
+      id: string,
+      type: 'ADD' | 'SUBTRACT' | 'TRANSFER',
+      accountId: string,
+      amount: number,
+      options: {
+        relatedAccountId?: string;
+        category?: string;
+        voidedAt?: string;
+        updatedAt?: string;
+      } = {},
+    ) {
+      await source.db.runAsync(
+        `INSERT INTO transactions (
+          id, type, account_id, related_account_id, amount_centavos,
+          occurred_at, created_at, note, category, updated_at, voided_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+        id,
+        type,
+        accountId,
+        options.relatedAccountId ?? null,
+        amount,
+        january,
+        january,
+        options.category ?? null,
+        options.updatedAt ?? null,
+        options.voidedAt ?? null,
+      );
+    }
+
+    try {
+      await addAccount('current-bank', 'TRADITIONAL_BANK', 'CURRENT', 100_000);
+      await addAccount('savings-wallet', 'E_WALLET', 'SAVINGS', 50_000);
+      await addAccount('physical-cash', 'PHYSICAL_CASH', 'CURRENT', 2_000);
+      await addAccount('archived-bank', 'DIGITAL_BANK', 'CURRENT', 1_000);
+      await addAccount('deleted-wallet', 'E_WALLET', 'SAVINGS', 3_000);
+      await addTransaction('bank-add', 'ADD', 'current-bank', 10_000, {
+        category: 'Salary',
+        updatedAt: january,
+      });
+      await addTransaction('wallet-subtract', 'SUBTRACT', 'savings-wallet', 2_500, {
+        category: 'Food',
+      });
+      await addTransaction('bank-transfer', 'TRANSFER', 'current-bank', 5_000, {
+        relatedAccountId: 'savings-wallet',
+      });
+      await addTransaction('cash-voided-add', 'ADD', 'physical-cash', 700, {
+        category: 'Gift',
+        voidedAt: january,
+      });
+      await addTransaction('archived-empty', 'SUBTRACT', 'archived-bank', 1_000, {
+        category: 'Bills',
+      });
+      await addTransaction('deleted-add', 'ADD', 'deleted-wallet', 500, {
+        category: 'Allowance',
+      });
+      await source.db.runAsync(
+        `UPDATE accounts SET is_archived = 1, archived_at = ?, updated_at = ?
+         WHERE id = 'archived-bank'`,
+        february,
+        february,
+      );
+      await source.db.runAsync(
+        `UPDATE accounts SET deleted_at = ?, updated_at = ? WHERE id = 'deleted-wallet'`,
+        february,
+        february,
+      );
+      await source.db.runAsync(
+        `INSERT INTO transaction_revisions (
+          id, transaction_id, modification_type, previous_values, new_values, changed_at
+        ) VALUES (?, ?, 'EDIT', ?, ?, ?)`,
+        'revision-bank-add',
+        'bank-add',
+        JSON.stringify({
+          id: 'bank-add',
+          type: 'ADD',
+          accountId: 'current-bank',
+          accountName: 'Synthetic current-bank',
+          relatedAccountId: null,
+          relatedAccountName: null,
+          amountCentavos: 9_000,
+          occurredAt: january,
+          createdAt: january,
+          updatedAt: january,
+          voidedAt: null,
+          category: 'Salary',
+          note: null,
+        }),
+        JSON.stringify({
+          id: 'bank-add',
+          type: 'ADD',
+          accountId: 'current-bank',
+          accountName: 'Synthetic current-bank',
+          relatedAccountId: null,
+          relatedAccountName: null,
+          amountCentavos: 10_000,
+          occurredAt: january,
+          createdAt: january,
+          updatedAt: january,
+          voidedAt: null,
+          category: 'Salary',
+          note: null,
+        }),
+        january,
+      );
+      await source.db.runAsync(
+        `INSERT INTO app_preferences (preference_key, preference_value)
+         VALUES ('appearance', 'DARK')`,
+      );
+      await insertAccount(destination.db, 'destination-only', 'Destination only', 321);
+
+      const backup = await createEncryptedFinancialBackup(source.db, PASSWORD);
+      const validated = await inspectEncryptedFinancialBackup(backup, PASSWORD);
+      await restoreFinancialData(destination.db, validated);
+      await restoreFinancialData(destination.db, validated);
+
+      const snapshot = await readFinancialDataSnapshot(destination.db);
+      expect(snapshot.accounts.map(({ id }) => id)).toEqual([
+        'archived-bank', 'current-bank', 'deleted-wallet', 'physical-cash', 'savings-wallet',
+      ]);
+      expect(snapshot.transactions).toHaveLength(11);
+      expect(snapshot.revisions).toEqual([
+        expect.objectContaining({ id: 'revision-bank-add', transaction_id: 'bank-add' }),
+      ]);
+      expect(snapshot.accounts.find(({ id }) => id === 'physical-cash')?.classification).toBe('CURRENT');
+      expect(snapshot.accounts.find(({ id }) => id === 'archived-bank')).toMatchObject({
+        is_archived: 1,
+        archived_at: february,
+      });
+      expect(snapshot.accounts.find(({ id }) => id === 'deleted-wallet')?.deleted_at).toBe(february);
+      expect(snapshot.transactions.find(({ id }) => id === 'bank-transfer')).toMatchObject({
+        account_id: 'current-bank',
+        related_account_id: 'savings-wallet',
+        amount_centavos: 5_000,
+      });
+
+      const financialSummary = calculateFinancialSummary(await getAccounts(destination.db));
+      expect(financialSummary).toEqual({
+        overallCentavos: 159_500,
+        currentCentavos: 105_000,
+        savingsCentavos: 52_500,
+        physicalCashCentavos: 2_000,
+        accountCount: 3,
+      });
+      expect(financialSummary.overallCentavos).toBe(
+        financialSummary.currentCentavos + financialSummary.savingsCentavos +
+          financialSummary.physicalCashCentavos,
+      );
+      expect(await getMonthlyFinancialSummary(destination.db, january, february)).toEqual({
+        openingBalanceCentavos: 0,
+        moneyAddedCentavos: 10_500,
+        moneyDeductedCentavos: 3_500,
+        initialBalancesIntroducedCentavos: 156_000,
+        internalTransfersCentavos: 5_000,
+        netMovementCentavos: 7_000,
+        closingBalanceCentavos: 163_000,
+      });
+    } finally {
+      source.close();
+      destination.close();
+    }
+  });
+
+  it('rejects duplicate identifiers and invalid transaction relationships before replacing local data', async () => {
+    const source = await createDatabase();
+    const destination = await createDatabase();
+    try {
+      await insertAccount(source.db, 'source-account', 'Source account', 2500);
+      await insertAccount(destination.db, 'keep-account', 'Keep account', 900);
+      await source.db.runAsync(
+        `INSERT INTO transactions (
+          id, type, account_id, related_account_id, amount_centavos,
+          occurred_at, created_at, note, category, updated_at, voided_at
+        ) VALUES ('source-add', 'ADD', 'source-account', NULL, 50, ?, ?, NULL, 'Gift', NULL, NULL)`,
+        ACCOUNT_CREATED,
+        ACCOUNT_CREATED,
+      );
+      const backup = await createEncryptedFinancialBackup(source.db, PASSWORD);
+      const validated = await inspectEncryptedFinancialBackup(backup, PASSWORD);
+
+      const duplicateAccount = {
+        ...validated,
+        snapshot: {
+          ...validated.snapshot,
+          accounts: [...validated.snapshot.accounts, { ...validated.snapshot.accounts[0]! }],
+        },
+      };
+      await expect(restoreFinancialData(destination.db, duplicateAccount)).rejects.toThrow(
+        'duplicate account identifiers',
+      );
+      expect((await readFinancialDataSnapshot(destination.db)).accounts.map(({ id }) => id)).toEqual([
+        'keep-account',
+      ]);
+
+      const invalidRelationship = {
+        ...validated,
+        snapshot: {
+          ...validated.snapshot,
+          transactions: validated.snapshot.transactions.map((transaction) =>
+            transaction.type === 'OPENING_BALANCE'
+              ? transaction
+              : { ...transaction, related_account_id: 'missing-account' },
+          ),
+        },
+      };
+      await expect(restoreFinancialData(destination.db, invalidRelationship)).rejects.toThrow(
+        'invalid account relationships',
+      );
+      expect((await readFinancialDataSnapshot(destination.db)).accounts.map(({ id }) => id)).toEqual([
+        'keep-account',
+      ]);
+    } finally {
+      source.close();
+      destination.close();
+    }
+  });
+
+  it('rejects malformed envelopes, unsupported versions, and modified authentication tags', async () => {
+    const database = await createDatabase();
+    try {
+      await insertAccount(database.db, 'cash');
+      const serialized = await createEncryptedFinancialBackup(database.db, PASSWORD);
+      const envelope = JSON.parse(serialized) as {
+        formatVersion: number;
+        databaseVersion: number;
+        payload: string;
+      };
+
+      await expect(inspectEncryptedFinancialBackup('{broken json', PASSWORD)).rejects.toThrow(
+        'not a readable Virave backup',
+      );
+      await expect(
+        inspectEncryptedFinancialBackup(JSON.stringify({ ...envelope, formatVersion: 99 }), PASSWORD),
+      ).rejects.toThrow('not supported');
+      await expect(
+        inspectEncryptedFinancialBackup(JSON.stringify({ ...envelope, databaseVersion: 99 }), PASSWORD),
+      ).rejects.toThrow('not supported');
+
+      const payload = Buffer.from(envelope.payload, 'base64');
+      payload[payload.length - 1] = payload[payload.length - 1]! ^ 0x01;
+      await expect(
+        inspectEncryptedFinancialBackup(JSON.stringify({ ...envelope, payload: payload.toString('base64') }), PASSWORD),
+      ).rejects.toThrow('passphrase and file integrity');
+    } finally {
+      database.close();
     }
   });
 
