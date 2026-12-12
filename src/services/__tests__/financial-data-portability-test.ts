@@ -264,6 +264,35 @@ describe('financial data portability', () => {
     }
   });
 
+  it('round trips deleted accounts and their ledger through encrypted backups', async () => {
+    const source = await createDatabase();
+    const destination = await createDatabase();
+    try {
+      await insertAccount(source.db, 'deleted-cash', 'Deleted cash account', 2_500);
+      await source.db.runAsync(
+        `UPDATE accounts SET deleted_at = ?, updated_at = ? WHERE id = ?`,
+        '2024-02-01T12:00:00.000Z',
+        '2024-02-01T12:00:00.000Z',
+        'deleted-cash',
+      );
+
+      const serialized = await createEncryptedFinancialBackup(source.db, PASSWORD);
+      const validated = await inspectEncryptedFinancialBackup(serialized, PASSWORD);
+      expect(validated.preview.balanceCentavos).toBe(0);
+      await restoreFinancialData(destination.db, validated);
+
+      expect(await destination.raw.getFirstAsync<{ deleted_at: string | null }>(
+        `SELECT deleted_at FROM accounts WHERE id = 'deleted-cash'`,
+      )).toEqual({ deleted_at: '2024-02-01T12:00:00.000Z' });
+      expect(await destination.raw.getFirstAsync<{ count: number }>(
+        `SELECT COUNT(*) AS count FROM transactions WHERE account_id = 'deleted-cash'`,
+      )).toEqual({ count: 1 });
+    } finally {
+      source.close();
+      destination.close();
+    }
+  });
+
   it('rolls back a failed restore and reinstates its mutation guards', async () => {
     const source = await createDatabase();
     const destination = await createDatabase();

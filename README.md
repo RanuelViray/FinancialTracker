@@ -1,25 +1,28 @@
-# Ranpon
+# Virave
 
-![Ranpon wallet and savings growth logo](./assets/branding/ranpon-logo.png)
+![Virave wallet logo](./assets/branding/virave-logo-dark.png)
 
-**Bawat piso, may plano.**
+**Make every peso count.**
 
-Ranpon is an offline-first personal finance tracker for recording accounts and transactions in
-Philippine pesos (PHP). The name combines **Ranuel + Ipon**. Developed by **Ranuel Glenn Viray**.
+Virave is an offline-first personal finance tracker for recording accounts and transactions in
+Philippine pesos (PHP). The name combines **Viray + Save**. Developed by **Ranuel Glenn Viray**.
 Financial records are stored locally on the device; there is no app backend, bank connection,
 online sign-in, or analytics service configured.
 
-The approved wallet-and-growth mark and brand assets are in [`assets/branding`](./assets/branding).
-The app uses the name Ranpon while retaining the original Android package and local storage
-identifiers so existing installations can receive a compatible update.
+Virave uses the existing Android package, app schemes, database files, SecureStore keys, and
+encrypted backup format so existing installations and backups remain compatible. Its source logo
+and generated platform variants are in [`assets/branding`](./assets/branding).
 
-> **Beta:** Ranpon v1.1.0-beta.1 has passed physical Android testing. GitHub publication is pending
-> repository access and release review.
+> **Current release:** Virave v1.2.0-beta.1 is a public beta pre-release. The production APK passed
+> physical-device testing and is available from the official GitHub Release. The previous public
+> release is Ranpon v1.1.0-beta.1.
 
 ## Features
 
 - Home, Accounts, History, and Settings screens.
-- Local accounts for banks, e-wallets, and physical cash, with Current and Savings classifications.
+- Local accounts for banks, e-wallets, and physical cash, with independent Current Funds, Savings,
+  and Physical Cash classifications.
+- Safe account deletion that removes an account from active totals while preserving its financial history.
 - Opening balances, additions, subtractions, and internal transfers with ledger-derived balances.
 - Searchable transaction history, monthly summaries, transaction edits, and void history.
 - Optional six-digit app PIN with retry delays, automatic locking, and SecureStore-backed verifier.
@@ -29,7 +32,33 @@ identifiers so existing installations can receive a compatible update.
 
 ## Android APK download
 
-The verified production APK and its SHA-256 checksum will be attached to the
+Virave v1.2.0-beta.1 is a public beta pre-release. Download the verified standalone APK and checksum
+from GitHub, then verify the SHA-256 before installing:
+
+GitHub release: https://github.com/RanuelViray/FinancialTracker/releases/tag/v1.2.0-beta.1
+
+APK: https://github.com/RanuelViray/FinancialTracker/releases/download/v1.2.0-beta.1/Virave-v1.2.0-beta.1.apk
+
+SHA-256: https://github.com/RanuelViray/FinancialTracker/releases/download/v1.2.0-beta.1/Virave-v1.2.0-beta.1.apk.sha256
+
+Original EAS artifact (expires 2026-12-26):
+https://expo.dev/artifacts/eas/IkIwyz6KVcnbf2lO5N4PUXNoNS1-NS3dfskBTv2HGl4.apk
+
+- Version: `1.2.0` (beta tag `v1.2.0-beta.1`), Android versionCode `4`
+- Package: `com.ranuelglennviray.FinancialTracker`
+- EAS build: `e3d404eb-047e-4669-8f61-3798ad30072e`, profile `personal-release`
+- APK size: `149,024,341` bytes (`142.12 MiB`)
+- SHA-256: `973F400B6C2FC0E42AA9D7A7DDDFBEAA74C4017F8E829EB51D06764C3A5ECCEA`
+- Signing certificate SHA-256: `DF0735EF4F755EC509610B3FF8AA2586C62E0A5FC1F3DD10D9A2A2D5235D64F6`;
+  verified equal to the previous Ranpon production APK certificate.
+
+This is a standalone release APK with the development client disabled. It contains its production
+JavaScript bundle and does not require Metro, Expo Go, a development client, or internet access for
+core features. The EAS artifact is temporary and is scheduled to expire on 2026-12-26.
+
+### Previous public production APK
+
+The prior production APK and its SHA-256 checksum are attached to the
 [Ranpon v1.1.0-beta.1 GitHub Release](https://github.com/RanuelViray/FinancialTracker/releases/tag/v1.1.0-beta.1):
 [download the APK](https://github.com/RanuelViray/FinancialTracker/releases/download/v1.1.0-beta.1/Ranpon-v1.1.0-beta.1.apk)
 and [download its checksum](https://github.com/RanuelViray/FinancialTracker/releases/download/v1.1.0-beta.1/Ranpon-v1.1.0-beta.1.apk.sha256).
@@ -60,13 +89,14 @@ after they are captured from the actual application; mockups are not presented a
 
 ## Installation
 
-1. Download `Ranpon-v1.1.0-beta.1.apk` and its `.sha256` file from the GitHub Release and verify the
-   checksum before installing.
+1. Download `Virave-v1.2.0-beta.1.apk` and its `.sha256` file from the official GitHub Release
+   above, then verify the checksum. For the previous public release, use the Ranpon v1.1.0-beta.1
+   GitHub Release links below.
 2. On Android, allow installation from the browser or file manager used to download the APK.
 3. To update an existing FinancialTracker installation, install the APK over it. Do not uninstall
    the existing app or clear its data.
 4. Open the APK and follow Android's installation prompts.
-5. Launch Ranpon. New installations start with an empty database; upgrades retain local records.
+5. Launch the installed app. New installations start with an empty database; upgrades retain local records.
 
 New installations create an empty local database schema. They do not include personal financial
 records or an enabled PIN. Existing device data is not bundled into public APKs.
@@ -112,7 +142,7 @@ backup selection and CSV sharing use Android's document and sharing interfaces.
 
 Downloading the application, installing updates, using Expo development tools, and building an APK
 require network access. The Android package may declare the standard `INTERNET` permission through
-Expo dependencies, but no Ranpon backend or online financial service is configured.
+Expo dependencies, but no Virave backend or online financial service is configured.
 
 ## Privacy and security
 
@@ -132,25 +162,26 @@ Expo dependencies, but no Ranpon backend or online financial service is configur
 
 ## Known limitations and outstanding risks
 
-- This is beta software. The v1.1.0-beta.1 production APK passed physical-device testing, including
-  update and existing-record checks; users should still keep a verified encrypted backup.
+- This is beta software. Virave v1.2.0-beta.1 passed maintainer physical-device update and record
+  retention checks. Keep a verified encrypted backup before updating or changing devices.
 - SQLite data is unencrypted at rest; the app PIN does not encrypt the database.
 - Expo Go PIN verification is slower than the native QuickCrypto path in a development or standalone
   build.
 - No genuine application screenshots are included. Capture them from the tested standalone app.
 - Performance work includes paged History data and memoized grouping, plus Reanimated-driven
   interactions. No reproducible before-and-after benchmark is available, so no speed claim is made.
-- The current Expo SDK 58 dependency tree has unresolved moderate npm audit advisories. As of
-  2026-12-08, `npm audit` reported 22 moderate findings (20 production-tree and 2 development-only;
-  no high or critical findings), involving transitive `glob` and `minimatch` dependencies:
+- The current Expo SDK 58 dependency tree has unresolved moderate npm audit advisories. On
+  2026-12-12, `npm audit` reported 22 moderate findings (20 with `--omit=dev`; no high or critical
+  findings), involving transitive `glob` and `minimatch` dependencies in Expo fingerprinting and
+  test tooling:
   [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4),
   [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c),
   [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g),
   [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249), and
-  [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4). No forced fix was
-  applied because the suggested remediation can require breaking or Expo-incompatible package
-  changes. Re-run the audit before each release and review SDK-compatible updates.
-- The project source and Ranpon branding are licensed under MIT; see [LICENSE](./LICENSE).
+  [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4). The advisory metadata
+  reported no high or critical issue or non-breaking SDK-compatible Expo fix. No overrides or
+  force-upgrades were applied. Re-run the audit before each release and review SDK-compatible updates.
+- The project source and Virave branding are licensed under MIT; see [LICENSE](./LICENSE).
   Third-party materials retain their respective licenses and notices in
   [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) and `LICENSES/`.
 - Git history is preserved for this release and includes maintainer author metadata.
@@ -166,6 +197,6 @@ Expo dependencies, but no Ranpon backend or online financial service is configur
 
 ## License
 
-The project source and Ranpon branding are licensed under MIT by Ranuel Glenn Viray. Expo starter
+The project source and Virave branding are licensed under MIT by Ranuel Glenn Viray. Expo starter
 material and Material Symbols retain their separate third-party licenses in `LICENSES/`. Historical
 release notes retain the FinancialTracker name where they document the earlier release state.

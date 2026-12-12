@@ -1,4 +1,3 @@
-import Constants from 'expo-constants';
 import { NavigationBar } from 'expo-navigation-bar';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -14,12 +13,14 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/AppIcon';
 import { BrandOpeningAnimation } from '@/components/BrandOpeningAnimation';
 import { PinPad } from '@/components/PinPad';
+import { ViraveWordmark } from '@/components/ViraveWordmark';
 import { BorderRadius, Brand, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { DATABASE_NAME, initializeDatabase } from '@/database/migrations';
 import { useAppTheme } from '@/hooks/use-app-theme';
@@ -32,6 +33,7 @@ import {
   type PinVerification,
 } from '@/services/local-pin';
 import { isNativePinDerivationAvailable } from '@/services/pin-derivation';
+import { isDevelopmentVariant } from '@/utils/app-variant';
 import { measurePinStage, pinPerformanceNow, recordPinDuration } from '@/utils/pin-performance';
 
 if (Platform.OS !== 'web') {
@@ -273,8 +275,11 @@ function PinUnlockGate({
   verify: (pin: string) => Promise<PinVerification>;
 }) {
   const { colors } = useAppTheme();
+  const { height, width } = useWindowDimensions();
   const [error, setError] = useState<string | null>(null);
-  const appName = Constants.expoConfig?.name ?? 'Ranpon';
+  const compactLayout = height < 720 || width < 360;
+  const logoSize = compactLayout ? 96 : 112;
+  const logoImageSize = Math.round(logoSize * 1.62);
   const brandBackdrop = colors.primarySoft;
 
   async function handleUnlock(pin: string): Promise<boolean> {
@@ -308,15 +313,30 @@ function PinUnlockGate({
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         <View style={styles.gateBrand}>
-          <View style={[styles.brandMark, { backgroundColor: brandBackdrop }]}>
+          <View
+            style={[
+              styles.brandMark,
+              {
+                width: logoSize,
+                height: logoSize,
+                borderRadius: compactLayout ? 24 : 28,
+                backgroundColor: brandBackdrop,
+              },
+            ]}>
             <Image
-              accessibilityLabel="Ranpon wallet and savings growth logo"
+              accessibilityLabel="Virave V-wallet symbol"
               resizeMode="contain"
-              source={require('../../assets/branding/ranpon-symbol-transparent.png')}
-              style={styles.brandMarkImage}
+              source={require('../../assets/branding/virave-symbol-transparent.png')}
+              style={[styles.brandMarkImage, { width: logoImageSize, height: logoImageSize }]}
             />
           </View>
-          <Text style={[styles.brandName, { color: colors.text }]}>{appName}</Text>
+          <View style={styles.gateBrandName}>
+            <ViraveWordmark
+              fontSize={30}
+              lineHeight={36}
+              suffix={isDevelopmentVariant() ? 'DEV' : undefined}
+            />
+          </View>
           <Text style={[styles.brandTagline, { color: colors.textSecondary }]}>
             {Brand.tagline}
           </Text>
@@ -368,7 +388,6 @@ function StartupError({ message, onRetry }: { message: string; onRetry: () => vo
 
 function PrivacyCover() {
   const { colors } = useAppTheme();
-  const appName = Constants.expoConfig?.name ?? 'Ranpon';
   const accentColor = colors.accentText;
   const brandBackdrop = colors.primarySoft;
 
@@ -379,7 +398,11 @@ function PrivacyCover() {
       <View style={[styles.brandMark, { backgroundColor: brandBackdrop }]}>
         <AppIcon name="lock" color={accentColor} size={24} />
       </View>
-      <Text style={[styles.title, { color: colors.text }]}>{appName}</Text>
+      <ViraveWordmark
+        fontSize={Typography.pageTitle.fontSize}
+        lineHeight={Typography.pageTitle.lineHeight}
+        suffix={isDevelopmentVariant() ? 'DEV' : undefined}
+      />
       <Text style={[styles.body, { color: colors.textSecondary }]}>
         Your financial information is hidden while the app is inactive.
       </Text>
@@ -400,7 +423,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
     <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <SystemChrome />
       <View style={styles.message}>
-        <Text style={[styles.title, { color: colors.text }]}>Ranpon could not start</Text>
+        <Text style={[styles.title, { color: colors.text }]}>Virave could not start</Text>
         <Text style={[styles.body, { color: colors.textSecondary }]}>
           Local database initialization failed. Your existing data was not reset.
         </Text>
@@ -454,12 +477,19 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: Spacing.md,
-    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.xs,
   },
   gateBrand: {
     alignItems: 'center',
-    gap: Spacing.xs,
+  },
+  gateBrandName: {
+    marginTop: 14,
+  },
+  brandTagline: {
+    ...Typography.caption,
+    marginTop: Spacing.xxs,
   },
   brandMark: {
     width: 60,
@@ -467,16 +497,11 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.xl,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'visible',
   },
   brandMarkImage: {
     width: 48,
     height: 48,
-  },
-  brandName: {
-    ...Typography.bodyEmphasis,
-  },
-  brandTagline: {
-    ...Typography.caption,
   },
   lockNotice: {
     ...Typography.caption,

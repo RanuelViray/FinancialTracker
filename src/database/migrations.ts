@@ -5,7 +5,7 @@ import { isDevelopmentVariant } from '@/utils/app-variant';
 export const DATABASE_NAME = isDevelopmentVariant()
   ? 'financialtracker-dev.db'
   : 'financialtracker.db';
-export const DATABASE_VERSION = 4;
+export const DATABASE_VERSION = 6;
 
 export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
   await db.execAsync('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
@@ -223,6 +223,124 @@ export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
         );
 
         PRAGMA user_version = 4;
+      `);
+    }
+
+    if (currentVersion < 5) {
+      const beforeCounts = await db.getFirstAsync<{ accounts: number; transactions: number }>(
+        `SELECT (SELECT COUNT(*) FROM accounts) AS accounts,
+                (SELECT COUNT(*) FROM transactions) AS transactions`,
+      );
+      const balanceRows = await db.getAllAsync<{ balance: string }>(`
+        SELECT CAST(COALESCE(SUM(
+          CASE
+            WHEN t.type IN ('OPENING_BALANCE', 'ADD') THEN t.amount_centavos
+            WHEN t.type IN ('SUBTRACT', 'TRANSFER') THEN -t.amount_centavos
+            ELSE 0
+          END
+        ), 0) AS TEXT) AS balance
+        FROM accounts a
+        LEFT JOIN transactions t ON t.account_id = a.id AND t.voided_at IS NULL
+        GROUP BY a.id
+        UNION ALL
+        SELECT CAST(COALESCE(SUM(t.amount_centavos), 0) AS TEXT) AS balance
+        FROM transactions t
+        WHERE t.type = 'TRANSFER' AND t.voided_at IS NULL
+      `);
+      const totalBefore = balanceRows.reduce((total, row) => total + BigInt(row.balance), 0n);
+
+      await db.execAsync(`
+        UPDATE accounts
+        SET classification = 'CURRENT'
+        WHERE account_type = 'PHYSICAL_CASH' AND classification <> 'CURRENT';
+
+        CREATE TRIGGER accounts_classification_valid_insert
+          BEFORE INSERT ON accounts
+          WHEN NEW.account_type = 'PHYSICAL_CASH' AND NEW.classification <> 'CURRENT'
+          BEGIN
+            SELECT RAISE(ABORT, 'physical cash accounts use the physical cash classification');
+          END;
+
+        CREATE TRIGGER accounts_classification_valid_update
+          BEFORE UPDATE OF account_type, classification ON accounts
+          WHEN NEW.account_type = 'PHYSICAL_CASH' AND NEW.classification <> 'CURRENT'
+          BEGIN
+            SELECT RAISE(ABORT, 'physical cash accounts use the physical cash classification');
+          END;
+
+        PRAGMA user_version = 5;
+      `);
+
+      const afterCounts = await db.getFirstAsync<{ accounts: number; transactions: number }>(
+        `SELECT (SELECT COUNT(*) FROM accounts) AS accounts,
+                (SELECT COUNT(*) FROM transactions) AS transactions`,
+      );
+      const afterBalanceRows = await db.getAllAsync<{ balance: string }>(`
+        SELECT CAST(COALESCE(SUM(
+          CASE
+            WHEN t.type IN ('OPENING_BALANCE', 'ADD') THEN t.amount_centavos
+            WHEN t.type IN ('SUBTRACT', 'TRANSFER') THEN -t.amount_centavos
+            ELSE 0
+          END
+        ), 0) AS TEXT) AS balance
+        FROM accounts a
+        LEFT JOIN transactions t ON t.account_id = a.id AND t.voided_at IS NULL
+        GROUP BY a.id
+        UNION ALL
+        SELECT CAST(COALESCE(SUM(t.amount_centavos), 0) AS TEXT) AS balance
+        FROM transactions t
+        WHERE t.type = 'TRANSFER' AND t.voided_at IS NULL
+      `);
+      const totalAfter = afterBalanceRows.reduce((total, row) => total + BigInt(row.balance), 0n);
+      if (
+        !beforeCounts || !afterCounts ||
+        beforeCounts.accounts !== afterCounts.accounts ||
+        beforeCounts.transactions !== afterCounts.transactions ||
+        totalBefore !== totalAfter
+      ) {
+        throw new Error('Account classification migration changed financial records or balances.');
+      }
+    }
+
+    if (currentVersion < 6) {
+      await db.execAsync(`
+        ALTER TABLE accounts ADD COLUMN deleted_at TEXT;
+        CREATE INDEX accounts_active_deleted_archive_name_idx
+          ON accounts(is_archived, name) WHERE deleted_at IS NULL;
+
+        DROP TRIGGER transactions_active_accounts_only;
+        CREATE TRIGGER transactions_active_accounts_only
+          BEFORE INSERT ON transactions
+          WHEN NEW.type <> 'OPENING_BALANCE' AND (
+            EXISTS (
+              SELECT 1 FROM accounts
+              WHERE id = NEW.account_id AND (is_archived = 1 OR deleted_at IS NOT NULL)
+            ) OR EXISTS (
+              SELECT 1 FROM accounts
+              WHERE id = NEW.related_account_id AND (is_archived = 1 OR deleted_at IS NOT NULL)
+            )
+          )
+          BEGIN
+            SELECT RAISE(ABORT, 'financial transactions require active accounts');
+          END;
+
+        DROP TRIGGER transactions_update_active_accounts;
+        CREATE TRIGGER transactions_update_active_accounts
+          BEFORE UPDATE ON transactions
+          WHEN NEW.type <> 'OPENING_BALANCE' AND (
+            EXISTS (
+              SELECT 1 FROM accounts
+              WHERE id = NEW.account_id AND (is_archived = 1 OR deleted_at IS NOT NULL)
+            ) OR EXISTS (
+              SELECT 1 FROM accounts
+              WHERE id = NEW.related_account_id AND (is_archived = 1 OR deleted_at IS NOT NULL)
+            )
+          )
+          BEGIN
+            SELECT RAISE(ABORT, 'financial transactions require active accounts');
+          END;
+
+        PRAGMA user_version = 6;
       `);
     }
   });

@@ -89,11 +89,33 @@ describe('SQLite schema migrations', () => {
         createdAt,
         createdAt,
       );
+      await raw.runAsync(
+        `INSERT INTO accounts (
+          id, name, account_type, classification, color, icon, is_archived,
+          created_at, updated_at, archived_at
+        ) VALUES ('legacy-cash', 'Physical Cash', 'PHYSICAL_CASH', 'SAVINGS',
+          '#14532D', 'cash', 0, ?, ?, NULL)`,
+        createdAt,
+        createdAt,
+      );
+      await raw.runAsync(
+        `INSERT INTO transactions (
+          id, type, account_id, related_account_id, amount_centavos,
+          occurred_at, created_at, note
+        ) VALUES ('legacy-cash-opening', 'OPENING_BALANCE', 'legacy-cash', NULL,
+          200, ?, ?, NULL)`,
+        createdAt,
+        createdAt,
+      );
+      const countsBefore = await raw.getFirstAsync<{ accounts: number; transactions: number }>(
+        `SELECT (SELECT COUNT(*) FROM accounts) AS accounts,
+                (SELECT COUNT(*) FROM transactions) AS transactions`,
+      );
 
       await initializeDatabase(db);
 
       expect(await raw.getFirstAsync<{ user_version: number }>('PRAGMA user_version')).toEqual({
-        user_version: 4,
+        user_version: 6,
       });
       expect(
         await raw.getFirstAsync<{
@@ -120,6 +142,23 @@ describe('SQLite schema migrations', () => {
           `SELECT name FROM accounts WHERE id = 'legacy-account'`,
         ),
       ).toEqual({ name: 'Existing account' });
+      expect(
+        await raw.getFirstAsync<{ deleted_at: string | null }>(
+          `SELECT deleted_at FROM accounts WHERE id = 'legacy-account'`,
+        ),
+      ).toEqual({ deleted_at: null });
+      expect(
+        await raw.getFirstAsync<{ classification: string }>(
+          `SELECT classification FROM accounts WHERE id = 'legacy-cash'`,
+        ),
+      ).toEqual({ classification: 'CURRENT' });
+      expect(await raw.getFirstAsync<{ accounts: number; transactions: number }>(
+        `SELECT (SELECT COUNT(*) FROM accounts) AS accounts,
+                (SELECT COUNT(*) FROM transactions) AS transactions`,
+      )).toEqual(countsBefore);
+      await expect(raw.runAsync(
+        `UPDATE accounts SET classification = 'SAVINGS' WHERE id = 'legacy-cash'`,
+      )).rejects.toThrow('physical cash accounts use the physical cash classification');
     } finally {
       testDatabase.close();
     }

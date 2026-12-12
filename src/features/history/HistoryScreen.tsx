@@ -19,14 +19,17 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppIcon } from '@/components/AppIcon';
 import { EmptyState } from '@/components/EmptyState';
+import { ViraveBrandHeader } from '@/components/ViraveBrandHeader';
 import { TransactionHistoryRow } from '@/components/TransactionHistoryRow';
 import { BorderRadius, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
+import { getPageHorizontalPadding } from '@/components/AppPage';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
 import { getAccounts } from '@/repositories/account-repository';
 import {
@@ -139,6 +142,8 @@ function groupByManilaDate(transactions: TransactionHistoryRecord[]): HistorySec
 export function HistoryScreen({ accountId }: HistoryScreenProps) {
   const db = useSQLiteContext();
   const { colors } = useAppTheme();
+  const { width } = useWindowDimensions();
+  const horizontalPadding = getPageHorizontalPadding(width);
   const [selectedMonth, setSelectedMonth] = useState(getCurrentManilaMonth);
   const [accountFilter, setAccountFilter] = useState<{
     routeAccountId?: string;
@@ -389,6 +394,7 @@ export function HistoryScreen({ accountId }: HistoryScreenProps) {
 
   const listHeader = (
     <View style={styles.headerContent}>
+      <ViraveBrandHeader />
       <View style={styles.screenHeading}>
         <Text style={[styles.screenTitle, { color: colors.text }]}>History</Text>
         <Text style={[styles.screenSubtitle, { color: colors.textSecondary }]}>
@@ -507,8 +513,8 @@ export function HistoryScreen({ accountId }: HistoryScreenProps) {
           </View>
         ) : null}
         <Text style={[styles.summaryNote, { color: colors.textSecondary }]}>
-          Summary covers all accounts and is not changed by search or filters. Historical Current
-          and Savings classifications are not reconstructed.
+          Monthly closing balance includes preserved records from deleted accounts; active totals
+          exclude their balances. Deletion is not recorded as income or expense.
         </Text>
       </View>
 
@@ -659,7 +665,7 @@ export function HistoryScreen({ accountId }: HistoryScreenProps) {
       edges={['top', 'left', 'right']}
       style={[styles.safeArea, { backgroundColor: colors.background }]}>
       <SectionList<TransactionHistoryRecord, HistorySection>
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingHorizontal: horizontalPadding }]}
         keyboardShouldPersistTaps="handled"
         keyExtractor={(item) => item.id}
         ListEmptyComponent={
@@ -1026,7 +1032,7 @@ const styles = StyleSheet.create({
     gap: Spacing.xxs,
   },
   screenTitle: {
-    ...Typography.pageTitle,
+    ...Typography.sectionTitle,
   },
   screenSubtitle: {
     ...Typography.body,

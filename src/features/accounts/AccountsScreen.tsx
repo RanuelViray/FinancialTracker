@@ -7,6 +7,7 @@ import { AccountListItem } from '@/components/AccountListItem';
 import { AppIcon } from '@/components/AppIcon';
 import { AppPage } from '@/components/AppPage';
 import { EmptyState } from '@/components/EmptyState';
+import { ViraveBrandHeader } from '@/components/ViraveBrandHeader';
 import { SectionHeading } from '@/components/SectionHeading';
 import { BorderRadius, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
@@ -21,6 +22,7 @@ const FILTERS: { value: AccountFilter; label: string }[] = [
   { value: 'ALL', label: 'All' },
   { value: 'CURRENT', label: 'Current' },
   { value: 'SAVINGS', label: 'Savings' },
+  { value: 'PHYSICAL_CASH', label: 'Physical Cash' },
 ];
 
 export function AccountsScreen() {
@@ -43,6 +45,7 @@ export function AccountsScreen() {
       : activeAccounts.filter((account) => account.classification === filter);
   const currentAccounts = filteredAccounts.filter((account) => account.classification === 'CURRENT');
   const savingsAccounts = filteredAccounts.filter((account) => account.classification === 'SAVINGS');
+  const physicalCashAccounts = filteredAccounts.filter((account) => account.accountType === 'PHYSICAL_CASH');
 
   async function handleRestore(accountId: string) {
     setActionError(null);
@@ -57,10 +60,10 @@ export function AccountsScreen() {
   }
 
   return (
-    <AppPage
-      title="Accounts"
-      subtitle="Your money, organized by account."
-      headerAction={
+    <AppPage>
+      <ViraveBrandHeader />
+      <View style={styles.screenHeading}>
+        <Text style={[styles.screenTitle, { color: colors.text }]}>Accounts</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Add account"
@@ -69,7 +72,7 @@ export function AccountsScreen() {
           <AppIcon name="add" color={colors.onPrimary} size={18} />
           <Text style={[styles.addAccountLabel, { color: colors.onPrimary }]}>Add</Text>
         </Pressable>
-      }>
+      </View>
       {!loading && !error ? (
         <View style={[styles.totalSummary, { borderColor: colors.divider }]}>
           <View style={styles.totalCopy}>
@@ -148,6 +151,15 @@ export function AccountsScreen() {
                     totalCentavos={summary.savingsCentavos}
                     hidden={preferences.hideBalances}
                     emptyLabel={filter === 'SAVINGS' ? 'No savings accounts yet.' : undefined}
+                  />
+                ) : null}
+                {filter === 'PHYSICAL_CASH' || physicalCashAccounts.length > 0 ? (
+                  <AccountGroup
+                    title="Physical Cash"
+                    accounts={physicalCashAccounts}
+                    totalCentavos={summary.physicalCashCentavos}
+                    hidden={preferences.hideBalances}
+                    emptyLabel={filter === 'PHYSICAL_CASH' ? 'No Physical Cash accounts yet.' : undefined}
                   />
                 ) : null}
               </>
@@ -257,6 +269,16 @@ function InlineError({ message }: { message: string }) {
 }
 
 const styles = StyleSheet.create({
+  screenHeading: {
+    minHeight: Dimensions.touchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+  },
+  screenTitle: {
+    ...Typography.sectionTitle,
+  },
   totalSummary: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,

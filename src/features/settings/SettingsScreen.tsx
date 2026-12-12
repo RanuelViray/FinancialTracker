@@ -21,6 +21,9 @@ import { ActionButton } from '@/components/ActionButton';
 import { AppIcon, type AppIconName } from '@/components/AppIcon';
 import { PinPad } from '@/components/PinPad';
 import { AppPage } from '@/components/AppPage';
+import { ViraveBrandHeader } from '@/components/ViraveBrandHeader';
+import { ViraveWordmark } from '@/components/ViraveWordmark';
+import { SectionHeading } from '@/components/SectionHeading';
 import { AnimationDuration, BorderRadius, Brand, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { DataManagementSection } from '@/features/settings/DataManagementSection';
 import { useAppTheme } from '@/hooks/use-app-theme';
@@ -106,7 +109,9 @@ export function SettingsScreen() {
   }
 
   return (
-    <AppPage title="Settings" subtitle="Appearance, privacy, and local app controls.">
+    <AppPage>
+      <ViraveBrandHeader />
+      <SectionHeading title="Settings" />
       <SettingsSection title="APPEARANCE">
         <Text style={[styles.helper, { color: colors.textSecondary }]}>
           Changes apply immediately and are saved on this device.
@@ -242,14 +247,14 @@ export function SettingsScreen() {
           <View style={styles.aboutIdentity}>
             <View style={[styles.aboutIcon, { backgroundColor: colors.primarySoft }]}>
               <Image
-                accessibilityLabel="Ranpon wallet and savings growth logo"
+                accessibilityLabel="Virave V-wallet symbol"
                 resizeMode="contain"
-                source={require('../../../assets/branding/ranpon-symbol-transparent.png')}
+                source={require('../../../assets/branding/virave-symbol-transparent.png')}
                 style={styles.aboutSymbol}
               />
             </View>
             <View style={styles.aboutIdentityCopy}>
-              <Text style={[styles.aboutName, { color: colors.text }]}>{Brand.name}</Text>
+              <ViraveWordmark fontSize={22} lineHeight={28} />
               <Text style={[styles.helper, { color: colors.textSecondary }]}>{Brand.tagline}</Text>
             </View>
             <Text style={[styles.aboutVersion, { color: colors.textSecondary }]}>
@@ -261,11 +266,11 @@ export function SettingsScreen() {
           </Text>
           <AboutRow label="Default currency" value="Philippine Peso (PHP)" />
           <AboutRow label="Product" value="Offline-first personal finance tracker" />
-          <AboutRow label="Name origin" value="Ranuel + Ipon" />
+          <AboutRow label="Name origin" value={Brand.nameOrigin} />
           <AboutRow label="Storage" value="Local SQLite on this device" />
           <AboutRow label="Works offline" value="Accounts and records are available offline" />
           <Text style={[styles.securityNote, { color: colors.textSecondary }]}>
-            Ranpon does not connect to banks or perform banking transactions. No cloud sync is configured. SQLite records are not encrypted at rest or by the app PIN. Backups use a separate passphrase; CSV exports are unencrypted.
+            Virave does not connect to banks or perform banking transactions. No cloud sync is configured. SQLite records are not encrypted at rest or by the app PIN. Backups use a separate passphrase; CSV exports are unencrypted.
           </Text>
         </View>
       </SettingsSection>
@@ -717,9 +722,6 @@ const styles = StyleSheet.create({
   aboutIdentityCopy: {
     flex: 1,
     gap: Spacing.xxs,
-  },
-  aboutName: {
-    ...Typography.bodyEmphasis,
   },
   aboutSymbol: {
     width: 38,

@@ -20,24 +20,26 @@ export function calculateFinancialSummary(accounts: readonly Account[]): Financi
   let accountCount = 0;
 
   for (const account of accounts) {
-    if (account.isArchived) {
+    if (account.isArchived || account.isDeleted) {
       continue;
     }
 
     accountCount += 1;
     overallCentavos = addSafe(overallCentavos, account.balanceCentavos);
-    if (account.classification === 'CURRENT') {
-      currentCentavos = addSafe(currentCentavos, account.balanceCentavos);
-    } else {
-      savingsCentavos = addSafe(savingsCentavos, account.balanceCentavos);
-    }
     if (account.accountType === 'PHYSICAL_CASH') {
       physicalCashCentavos = addSafe(physicalCashCentavos, account.balanceCentavos);
+    } else if (account.classification === 'CURRENT') {
+      currentCentavos = addSafe(currentCentavos, account.balanceCentavos);
+    } else if (account.classification === 'SAVINGS') {
+      savingsCentavos = addSafe(savingsCentavos, account.balanceCentavos);
+    } else {
+      throw new Error('Financial summary invariant failed: account has an unsupported classification.');
     }
   }
 
-  if (overallCentavos !== addSafe(currentCentavos, savingsCentavos)) {
-    throw new Error('Financial summary invariant failed: overall must equal current plus savings.');
+  const classifiedTotal = addSafe(addSafe(currentCentavos, savingsCentavos), physicalCashCentavos);
+  if (overallCentavos !== classifiedTotal) {
+    throw new Error('Financial summary invariant failed: overall must equal all three categories.');
   }
 
   return {

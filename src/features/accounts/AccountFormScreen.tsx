@@ -195,26 +195,47 @@ export function AccountFormScreen({ accountId }: AccountFormScreenProps) {
             </FormField>
 
             <ChoiceGroup label="Account type" error={fieldErrors.accountType}>
-              {ACCOUNT_TYPES.map((type) => (
+              {ACCOUNT_TYPES.filter(
+                (type) => type !== 'OTHER' || account?.accountType === 'OTHER',
+              ).map((type) => (
                 <ChoiceChip
                   key={type}
                   label={ACCOUNT_TYPE_LABELS[type]}
                   selected={accountType === type}
-                  onPress={() => setAccountType(type)}
+                  onPress={() => {
+                    setAccountType(type);
+                    setClassification(type === 'PHYSICAL_CASH'
+                      ? 'PHYSICAL_CASH'
+                      : accountType === 'PHYSICAL_CASH' || classification === 'PHYSICAL_CASH'
+                        ? 'CURRENT'
+                        : classification);
+                  }}
                 />
               ))}
             </ChoiceGroup>
 
-            <ChoiceGroup label="Classification" error={fieldErrors.classification}>
-              {classifications.map((value) => (
-                <ChoiceChip
-                  key={value}
-                  label={value === 'CURRENT' ? 'Current' : 'Savings'}
-                  selected={classification === value}
-                  onPress={() => setClassification(value)}
-                />
-              ))}
-            </ChoiceGroup>
+            {accountType === 'PHYSICAL_CASH' ? (
+              <View style={[styles.ledgerNote, { backgroundColor: colors.mutedSurface, borderColor: colors.border }]}>
+                <Text style={[styles.ledgerBody, { color: colors.textSecondary }]}>Physical Cash is tracked as its own financial category.</Text>
+              </View>
+            ) : accountType === 'TRADITIONAL_BANK' ||
+              accountType === 'DIGITAL_BANK' ||
+              accountType === 'E_WALLET' ? (
+              <ChoiceGroup label="Classification" error={fieldErrors.classification}>
+                {classifications.map((value) => (
+                  <ChoiceChip
+                    key={value}
+                    label={value === 'CURRENT' ? 'Current' : 'Savings'}
+                    selected={classification === value}
+                    onPress={() => setClassification(value)}
+                  />
+                ))}
+              </ChoiceGroup>
+            ) : accountType === 'OTHER' ? (
+              <View style={[styles.ledgerNote, { backgroundColor: colors.mutedSurface, borderColor: colors.border }]}>
+                <Text style={[styles.ledgerBody, { color: colors.textSecondary }]}>This legacy account type is preserved. Change it to a Bank or E-Wallet to choose Current or Savings.</Text>
+              </View>
+            ) : null}
 
             {isEditing ? (
               <View

@@ -29,14 +29,16 @@ const BACKUP_KDF_ITERATIONS = 600_000;
 const BACKUP_SALT_BYTES = 16;
 const BACKUP_KEY_BYTES = 32;
 const MAX_BACKUP_SIZE_BYTES = 50 * 1024 * 1024;
-const BACKUP_AAD = utf8ToBytes(
-  `${BACKUP_FORMAT}|${BACKUP_FORMAT_VERSION}|${BACKUP_KDF}|${BACKUP_KDF_ITERATIONS}|${BACKUP_CIPHER}|${DATABASE_VERSION}`,
-);
+function backupAdditionalData(databaseVersion: number): Uint8Array {
+  return utf8ToBytes(
+    `${BACKUP_FORMAT}|${BACKUP_FORMAT_VERSION}|${BACKUP_KDF}|${BACKUP_KDF_ITERATIONS}|${BACKUP_CIPHER}|${databaseVersion}`,
+  );
+}
 
 type BackupEnvelope = {
   format: typeof BACKUP_FORMAT;
   formatVersion: typeof BACKUP_FORMAT_VERSION;
-  databaseVersion: typeof DATABASE_VERSION;
+  databaseVersion: number;
   kdf: typeof BACKUP_KDF;
   iterations: typeof BACKUP_KDF_ITERATIONS;
   salt: string;
@@ -47,7 +49,7 @@ type BackupEnvelope = {
 type BackupPayload = {
   format: typeof BACKUP_FORMAT;
   formatVersion: typeof BACKUP_FORMAT_VERSION;
-  databaseVersion: typeof DATABASE_VERSION;
+  databaseVersion: number;
   createdAt: string;
   data: FinancialDataSnapshot;
 };
@@ -105,13 +107,13 @@ function parseEnvelope(value: string): BackupEnvelope {
   try {
     parsed = JSON.parse(value);
   } catch {
-    throw new Error('This file is not a readable Ranpon or FinancialTracker backup.');
+    throw new Error('This file is not a readable Virave backup.');
   }
   if (
     !isRecord(parsed) ||
     parsed.format !== BACKUP_FORMAT ||
     parsed.formatVersion !== BACKUP_FORMAT_VERSION ||
-    parsed.databaseVersion !== DATABASE_VERSION ||
+    ![4, 5, DATABASE_VERSION].includes(parsed.databaseVersion as number) ||
     parsed.kdf !== BACKUP_KDF ||
     parsed.iterations !== BACKUP_KDF_ITERATIONS ||
     typeof parsed.salt !== 'string' ||
@@ -172,7 +174,7 @@ export async function createEncryptedFinancialBackup(
     const sealed = await aesEncryptAsync(
       utf8ToBytes(JSON.stringify(payload)),
       encryptionKey,
-      { additionalData: BACKUP_AAD },
+      { additionalData: backupAdditionalData(DATABASE_VERSION) },
     );
     const combined = await sealed.combined('base64');
     if (typeof combined !== 'string') {
@@ -214,7 +216,7 @@ export async function inspectEncryptedFinancialBackup(
       plaintext = await aesDecryptAsync(
         AESSealedData.fromCombined(envelope.payload),
         encryptionKey,
-        { output: 'bytes', additionalData: BACKUP_AAD },
+        { output: 'bytes', additionalData: backupAdditionalData(envelope.databaseVersion) },
       );
     } catch {
       throw new Error('The backup could not be decrypted. Check the passphrase and file integrity.');
@@ -236,7 +238,7 @@ export async function inspectEncryptedFinancialBackup(
       !isRecord(parsed) ||
       parsed.format !== BACKUP_FORMAT ||
       parsed.formatVersion !== BACKUP_FORMAT_VERSION ||
-      parsed.databaseVersion !== DATABASE_VERSION ||
+      parsed.databaseVersion !== envelope.databaseVersion ||
       typeof parsed.createdAt !== 'string' ||
       !Number.isFinite(new Date(parsed.createdAt).getTime()) ||
       !isRecord(parsed.data)

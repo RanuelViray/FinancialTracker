@@ -4,15 +4,16 @@ const PRODUCTION_PACKAGE = 'com.ranuelglennviray.FinancialTracker';
 const DEV_PACKAGE = `${PRODUCTION_PACKAGE}.dev`;
 const PRODUCTION_SCHEME = 'financialtracker';
 const DEV_SCHEME = `${PRODUCTION_SCHEME}-dev`;
-const DEV_BACKGROUND_COLOR = '#1E3A8A';
-const PRODUCTION_ICON = './assets/branding/ranpon-android-icon.png';
-const DEV_ICON = './assets/branding/ranpon-android-icon-dev.png';
-const PRODUCTION_BACKGROUND = './assets/branding/ranpon-android-background.png';
-const DEV_ICON_BACKGROUND = './assets/branding/ranpon-android-background-dev.png';
-const PRODUCTION_FOREGROUND = './assets/branding/ranpon-android-foreground.png';
-const DEV_FOREGROUND = './assets/branding/ranpon-android-foreground-dev.png';
-const PRODUCTION_MONOCHROME = './assets/branding/ranpon-android-monochrome.png';
-const DEV_MONOCHROME = './assets/branding/ranpon-android-monochrome-dev.png';
+const APP_BACKGROUND_COLOR = '#061B13';
+const DEV_BACKGROUND_COLOR = '#14532D';
+const PRODUCTION_ICON = './assets/branding/virave-android-icon.png';
+const DEV_ICON = './assets/branding/virave-android-icon-dev.png';
+const PRODUCTION_BACKGROUND = './assets/branding/virave-android-background.png';
+const DEV_ICON_BACKGROUND = './assets/branding/virave-android-background-dev.png';
+const PRODUCTION_FOREGROUND = './assets/branding/virave-android-foreground.png';
+const DEV_FOREGROUND = './assets/branding/virave-android-foreground-dev.png';
+const PRODUCTION_MONOCHROME = './assets/branding/virave-android-monochrome.png';
+const DEV_MONOCHROME = './assets/branding/virave-android-monochrome-dev.png';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const appVariant = process.env.APP_VARIANT === 'development' ? 'development' : 'production';
@@ -29,9 +30,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         'expo-splash-screen',
         {
           ...(plugin[1] as Record<string, unknown>),
-          backgroundColor: isDev
-            ? DEV_BACKGROUND_COLOR
-            : (plugin[1] as Record<string, unknown>).backgroundColor,
+          backgroundColor: (plugin[1] as Record<string, unknown>).backgroundColor,
         },
       ] as typeof plugin;
     }
@@ -40,10 +39,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   return {
     ...config,
-    name: isDev ? 'Ranpon DEV' : (config.name ?? 'Ranpon'),
+    name: isDev ? 'Virave DEV' : (config.name ?? 'Virave'),
     slug: config.slug ?? 'FinancialTracker',
     icon: isDev ? DEV_ICON : (config.icon ?? PRODUCTION_ICON),
-    backgroundColor: isDev ? DEV_BACKGROUND_COLOR : config.backgroundColor,
+    backgroundColor: APP_BACKGROUND_COLOR,
     scheme: isDev ? DEV_SCHEME : config.scheme,
     ios: {
       ...config.ios,

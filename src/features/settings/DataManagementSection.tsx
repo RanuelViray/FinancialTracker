@@ -167,10 +167,10 @@ export function DataManagementSection() {
     try {
       const encrypted = await createEncryptedFinancialBackup(db, backupPassword);
       const date = new Date().toISOString().slice(0, 10);
-      file = new File(Paths.cache, `Ranpon-${date}.ftbackup`);
+      file = new File(Paths.cache, `Virave-${date}.ftbackup`);
       file.create({ overwrite: true });
       await file.write(encrypted);
-      await shareFile(file, 'application/json', 'Save encrypted Ranpon backup');
+      await shareFile(file, 'application/json', 'Save encrypted Virave backup');
       if (file.exists) {
         file.delete();
       }
@@ -365,10 +365,10 @@ export function DataManagementSection() {
         month: selectedMonth,
       });
       const date = new Date().toISOString().slice(0, 10);
-      file = new File(Paths.cache, `Ranpon-transactions-${date}.csv`);
+      file = new File(Paths.cache, `Virave-transactions-${date}.csv`);
       file.create({ overwrite: true });
       await file.write(csv);
-      await shareFile(file, 'text/csv', 'Export Ranpon transactions');
+      await shareFile(file, 'text/csv', 'Export Virave transactions');
       if (file.exists) {
         file.delete();
       }
@@ -599,7 +599,7 @@ export function DataManagementSection() {
               {stage === 'backup' ? (
                 <>
                   <Text style={[styles.helper, { color: colors.textSecondary }]}>
-                    Use a unique 12–128 character passphrase. It is separate from your app PIN and is never saved by Ranpon.
+                    Use a unique 12–128 character passphrase. It is separate from your app PIN and is never saved by Virave.
                   </Text>
                   <PasswordInput
                     label="Backup passphrase"

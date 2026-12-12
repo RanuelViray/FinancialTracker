@@ -14,5 +14,5 @@ package wrapper is licensed MIT AND Apache-2.0; its MIT text is included in
 Material derived from the Expo starter retains Expo's MIT notice in
 [`LICENSES/Expo-Starter-MIT.txt`](./LICENSES/Expo-Starter-MIT.txt). This third-party notice does not
 grant Expo trademark rights. The unused `assets/expo.icon/` design files are not referenced by the
-current app configuration. Ranpon's source code and branding are covered by the project MIT license
+current app configuration. Virave's source code and branding are covered by the project MIT license
 in the root [`LICENSE`](./LICENSE); third-party works remain under their respective licenses.

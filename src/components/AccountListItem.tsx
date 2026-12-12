@@ -25,7 +25,9 @@ export function AccountListItem({ account, onPress, children }: AccountListItemP
   const { preferences } = useAppPreferences();
   const iconColor = account.color;
   const balance = formatVisibleCentavos(account.balanceCentavos, preferences.hideBalances);
-  const classification = account.classification === 'CURRENT' ? 'Current' : 'Savings';
+  const classification = account.accountType === 'PHYSICAL_CASH'
+    ? 'Physical Cash'
+    : account.classification === 'CURRENT' ? 'Current' : 'Savings';
   const accountType = ACCOUNT_TYPE_LABELS[account.accountType];
 
   return (

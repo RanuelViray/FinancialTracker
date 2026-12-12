@@ -14,6 +14,7 @@ type AccountRow = {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+  deleted_at: string | null;
   balance_centavos: string;
 };
 
@@ -27,6 +28,11 @@ type AccountMetadata = Pick<
   'id' | 'name' | 'accountType' | 'classification' | 'color' | 'icon'
 > & { updatedAt: string };
 
+export type AccountDeletionAssessment = {
+  account: Account;
+  transactionCount: number;
+};
+
 const ACCOUNT_SELECT = `
   SELECT
     a.id,
@@ -39,6 +45,7 @@ const ACCOUNT_SELECT = `
     a.created_at,
     a.updated_at,
     a.archived_at,
+    a.deleted_at,
     CAST(COALESCE(SUM(
       CASE
         WHEN t.id IS NULL THEN 0
@@ -80,6 +87,26 @@ function parseBalance(value: string): number {
   return balance;
 }
 
+function classificationForPersistence(
+  accountType: AccountType,
+  classification: AccountClassification,
+  allowLegacyOther = false,
+): 'CURRENT' | 'SAVINGS' {
+  if (accountType === 'PHYSICAL_CASH') {
+    if (classification !== 'PHYSICAL_CASH') {
+      throw new Error('Physical Cash accounts cannot use Current or Savings classification.');
+    }
+    return 'CURRENT';
+  }
+  if (accountType === 'OTHER' && !allowLegacyOther) {
+    throw new Error('New accounts must use a supported Bank, E-Wallet, or Physical Cash type.');
+  }
+  if (classification !== 'CURRENT' && classification !== 'SAVINGS') {
+    throw new Error('Bank and E-Wallet accounts must use Current or Savings classification.');
+  }
+  return classification;
+}
+
 function mapAccount(row: AccountRow): Account {
   if (!isAccountType(row.account_type) || !isClassification(row.classification)) {
     throw new Error(`Account ${row.id} contains an unsupported account type or classification.`);
@@ -92,13 +119,15 @@ function mapAccount(row: AccountRow): Account {
     id: row.id,
     name: row.name,
     accountType: row.account_type,
-    classification: row.classification,
+    classification: row.account_type === 'PHYSICAL_CASH' ? 'PHYSICAL_CASH' : row.classification,
     color: row.color,
     icon: row.icon,
     isArchived: row.is_archived === 1,
+    isDeleted: row.deleted_at !== null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     archivedAt: row.archived_at,
+    deletedAt: row.deleted_at,
     balanceCentavos: parseBalance(row.balance_centavos),
   };
 }
@@ -109,7 +138,7 @@ export async function getAccountsWithin(
 ): Promise<Account[]> {
   const rows = await db.getAllAsync<AccountRow>(
     `${ACCOUNT_SELECT}
-     WHERE (? = 1 OR a.is_archived = 0)
+     WHERE a.deleted_at IS NULL AND (? = 1 OR a.is_archived = 0)
      GROUP BY a.id
      ORDER BY a.is_archived ASC, a.name COLLATE NOCASE ASC`,
     includeArchived ? 1 : 0,
@@ -138,6 +167,57 @@ export async function getAccount(db: SQLiteDatabase, id: string): Promise<Accoun
   return withDatabaseAccess(db, (database) => getAccountWithin(database, id));
 }
 
+async function getAccountDeletionAssessmentWithin(
+  database: SQLiteDatabase,
+  id: string,
+): Promise<AccountDeletionAssessment | null> {
+  const account = await getAccountWithin(database, id);
+  if (!account) {
+    return null;
+  }
+  const history = await database.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM transactions
+     WHERE account_id = ? OR related_account_id = ?`,
+    id,
+    id,
+  );
+  const transactionCount = history?.count ?? 0;
+  return { account, transactionCount };
+}
+
+export async function getAccountDeletionAssessment(
+  db: SQLiteDatabase,
+  id: string,
+): Promise<AccountDeletionAssessment | null> {
+  return withDatabaseAccess(db, (database) => getAccountDeletionAssessmentWithin(database, id));
+}
+
+export async function softDeleteAccount(
+  db: SQLiteDatabase,
+  id: string,
+  deletedAt: string,
+  authorizationIsCurrent: () => boolean = () => true,
+): Promise<void> {
+  await withDatabaseTransaction(db, async (database) => {
+    const account = await getAccountWithin(database, id);
+    if (!account || account.isDeleted) {
+      throw new Error('This account no longer exists.');
+    }
+    if (!authorizationIsCurrent()) {
+      throw new Error('Account deletion was cancelled. No records were changed.');
+    }
+    const result = await database.runAsync(
+      'UPDATE accounts SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+      deletedAt,
+      deletedAt,
+      id,
+    );
+    if (result.changes !== 1) {
+      throw new Error('This account no longer exists.');
+    }
+  });
+}
+
 export async function createAccountWithOpeningBalance(
   db: SQLiteDatabase,
   account: PersistedAccount,
@@ -163,7 +243,7 @@ export async function createAccountWithOpeningBalance(
       account.id,
       account.name,
       account.accountType,
-      account.classification,
+      classificationForPersistence(account.accountType, account.classification),
       account.color,
       account.icon,
       account.createdAt,
@@ -187,13 +267,21 @@ export async function updateAccountMetadata(
   metadata: AccountMetadata,
 ): Promise<void> {
   await withDatabaseTransaction(db, async (database) => {
+    const account = await getAccountWithin(database, metadata.id);
+    if (!account || account.isDeleted) {
+      throw new Error('The account no longer exists.');
+    }
     const result = await database.runAsync(
       `UPDATE accounts
        SET name = ?, account_type = ?, classification = ?, color = ?, icon = ?, updated_at = ?
-       WHERE id = ?`,
+       WHERE id = ? AND deleted_at IS NULL`,
       metadata.name,
       metadata.accountType,
-      metadata.classification,
+      classificationForPersistence(
+        metadata.accountType,
+        metadata.classification,
+        account?.accountType === 'OTHER' && metadata.accountType === 'OTHER',
+      ),
       metadata.color,
       metadata.icon,
       metadata.updatedAt,
@@ -214,6 +302,9 @@ export async function archiveZeroBalanceAccount(
     const account = await getAccountWithin(database, id);
     if (!account) {
       throw new Error('The account no longer exists.');
+    }
+    if (account.isDeleted) {
+      throw new Error('Deleted accounts cannot be archived.');
     }
     if (account.isArchived) {
       return;
@@ -240,6 +331,9 @@ export async function restoreArchivedAccount(
     const account = await getAccountWithin(database, id);
     if (!account) {
       throw new Error('The account no longer exists.');
+    }
+    if (account.isDeleted) {
+      throw new Error('Deleted accounts cannot be restored.');
     }
     if (!account.isArchived) {
       return;

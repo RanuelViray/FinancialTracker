@@ -7,7 +7,7 @@ export const ACCOUNT_TYPES = [
 ] as const;
 
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
-export type AccountClassification = 'CURRENT' | 'SAVINGS';
+export type AccountClassification = 'CURRENT' | 'SAVINGS' | 'PHYSICAL_CASH';
 export type AccountIcon = 'wallet' | 'bank' | 'cash' | 'card';
 export type LedgerTransactionType = 'OPENING_BALANCE' | 'ADD' | 'SUBTRACT' | 'TRANSFER';
 export type FinancialTransactionType = Extract<LedgerTransactionType, 'ADD' | 'SUBTRACT' | 'TRANSFER'>;
@@ -50,9 +50,11 @@ export type Account = {
   color: string;
   icon: AccountIcon | null;
   isArchived: boolean;
+  isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
   archivedAt: string | null;
+  deletedAt: string | null;
   balanceCentavos: number;
 };
 

@@ -140,7 +140,7 @@ describe('financial transaction ledger', () => {
   it('calculates the requested PHP scenario from the ledger', async () => {
     const gcash = await createFundedAccount('GCash Current', 100_000);
     const maya = await createFundedAccount('Maya Savings', 200_000, 'SAVINGS');
-    const cash = await createFundedAccount('Physical Cash', 50_000, 'CURRENT', 'PHYSICAL_CASH');
+    const cash = await createFundedAccount('Physical Cash', 50_000, 'PHYSICAL_CASH', 'PHYSICAL_CASH');
     const initial = calculateFinancialSummary(await getAccounts(db));
     expect(initial.overallCentavos).toBe(350_000);
 
@@ -176,7 +176,7 @@ describe('financial transaction ledger', () => {
     ]);
     expect(summary).toMatchObject({
       overallCentavos: 380_000,
-      currentCentavos: 150_000,
+      currentCentavos: 120_000,
       savingsCentavos: 230_000,
       physicalCashCentavos: 30_000,
     });
@@ -194,7 +194,7 @@ describe('financial transaction ledger', () => {
   it('supports transfers from savings to current and between physical cash and a bank account', async () => {
     const savings = await createFundedAccount('Savings', 80_000, 'SAVINGS');
     const current = await createFundedAccount('Current', 10_000);
-    const cash = await createFundedAccount('Cash', 20_000, 'CURRENT', 'PHYSICAL_CASH');
+    const cash = await createFundedAccount('Cash', 20_000, 'PHYSICAL_CASH', 'PHYSICAL_CASH');
     const overallBefore = calculateFinancialSummary(await getAccounts(db)).overallCentavos;
 
     await createFinancialTransaction(

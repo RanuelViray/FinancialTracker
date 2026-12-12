@@ -350,7 +350,7 @@ export async function verifyLocalPin(
 
   return withPinDeadline(
     operation,
-    'PIN verification exceeded 15 seconds and is still finishing. Do not retry until it completes. For fast verification, use a Ranpon DEV build instead of Expo Go.',
+    'PIN verification exceeded 15 seconds and is still finishing. Do not retry until it completes. For fast verification, use a Virave DEV build instead of Expo Go.',
     PIN_VERIFICATION_TIMEOUT_MS,
   );
 }

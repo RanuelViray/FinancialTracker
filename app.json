@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "Ranpon",
+    "name": "Virave",
     "slug": "FinancialTracker",
-    "description": "Offline-first personal finance tracking. Bawat piso, may plano.",
-    "version": "1.1.0",
+    "description": "Offline-first personal finance tracking. Make every peso count.",
+    "version": "1.2.0",
     "orientation": "portrait",
-    "icon": "./assets/branding/ranpon-android-icon.png",
-    "backgroundColor": "#14532D",
+    "icon": "./assets/branding/virave-android-icon.png",
+    "backgroundColor": "#061B13",
     "primaryColor": "#14532D",
     "scheme": "financialtracker",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/branding/ranpon-android-icon.png"
+      "icon": "./assets/branding/virave-android-icon.png"
     },
     "android": {
       "allowBackup": false,
@@ -20,29 +20,29 @@
       ],
       "adaptiveIcon": {
         "backgroundColor": "#14532D",
-        "backgroundImage": "./assets/branding/ranpon-android-background.png",
-        "foregroundImage": "./assets/branding/ranpon-android-foreground.png",
-        "monochromeImage": "./assets/branding/ranpon-android-monochrome.png"
+        "backgroundImage": "./assets/branding/virave-android-background.png",
+        "foregroundImage": "./assets/branding/virave-android-foreground.png",
+        "monochromeImage": "./assets/branding/virave-android-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.ranuelglennviray.FinancialTracker"
     },
     "web": {
       "output": "server",
-      "favicon": "./assets/branding/ranpon-android-icon.png"
+      "favicon": "./assets/branding/virave-android-icon.png"
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#10271D",
-          "image": "./assets/branding/ranpon-splash-symbol.png",
-          "imageWidth": 192,
+          "backgroundColor": "#061B13",
+          "image": "./assets/branding/virave-splash-symbol.png",
+          "imageWidth": 144,
           "resizeMode": "contain",
           "dark": {
-            "backgroundColor": "#10271D",
-            "image": "./assets/branding/ranpon-splash-symbol.png"
+            "backgroundColor": "#061B13",
+            "image": "./assets/branding/virave-splash-symbol.png"
           }
         }
       ],

@@ -1,6 +1,16 @@
 import appJson from '../../../app.json';
 import resolveAppConfig from '../../../app.config';
 
+function getSplashOptions(config: ReturnType<typeof resolveAppConfig>) {
+  const plugin = config.plugins?.find(
+    (candidate) => Array.isArray(candidate) && candidate[0] === 'expo-splash-screen',
+  );
+  if (!Array.isArray(plugin)) {
+    throw new Error('Expo splash configuration is missing.');
+  }
+  return plugin[1] as Record<string, unknown>;
+}
+
 describe('app variant configuration', () => {
   const originalAppVariant = process.env.APP_VARIANT;
   const originalPublicAppVariant = process.env.EXPO_PUBLIC_APP_VARIANT;
@@ -25,16 +35,22 @@ describe('app variant configuration', () => {
     delete process.env.EXPO_PUBLIC_APP_VARIANT;
 
     const resolved = resolveAppConfig({ config: appJson.expo as never } as never);
-    expect(resolved.name).toBe('Ranpon');
+    expect(resolved.name).toBe('Virave');
+    expect(resolved.backgroundColor).toBe('#061B13');
     expect(resolved.scheme).toBe('financialtracker');
     expect(resolved.android?.package).toBe('com.ranuelglennviray.FinancialTracker');
-    expect(resolved.icon).toBe('./assets/branding/ranpon-android-icon.png');
+    expect(resolved.icon).toBe('./assets/branding/virave-android-icon.png');
     expect(resolved.android?.adaptiveIcon?.backgroundImage).toBe(
-      './assets/branding/ranpon-android-background.png',
+      './assets/branding/virave-android-background.png',
     );
     expect(resolved.android?.adaptiveIcon?.foregroundImage).toBe(
-      './assets/branding/ranpon-android-foreground.png',
+      './assets/branding/virave-android-foreground.png',
     );
+    expect(getSplashOptions(resolved)).toMatchObject({
+      backgroundColor: '#061B13',
+      image: './assets/branding/virave-splash-symbol.png',
+      imageWidth: 144,
+    });
     expect(resolved.extra?.appVariant).toBe('production');
 
     jest.resetModules();
@@ -51,20 +67,26 @@ describe('app variant configuration', () => {
     process.env.APP_VARIANT = 'development';
 
     const resolved = resolveAppConfig({ config: appJson.expo as never } as never);
-    expect(resolved.name).toBe('Ranpon DEV');
+    expect(resolved.name).toBe('Virave DEV');
+    expect(resolved.backgroundColor).toBe('#061B13');
     expect(resolved.scheme).toBe('financialtracker-dev');
     expect(resolved.android?.package).toBe('com.ranuelglennviray.FinancialTracker.dev');
-    expect(resolved.icon).toBe('./assets/branding/ranpon-android-icon-dev.png');
-    expect(resolved.android?.adaptiveIcon?.backgroundColor).toBe('#1E3A8A');
+    expect(resolved.icon).toBe('./assets/branding/virave-android-icon-dev.png');
+    expect(resolved.android?.adaptiveIcon?.backgroundColor).toBe('#14532D');
     expect(resolved.android?.adaptiveIcon?.backgroundImage).toBe(
-      './assets/branding/ranpon-android-background-dev.png',
+      './assets/branding/virave-android-background-dev.png',
     );
     expect(resolved.android?.adaptiveIcon?.foregroundImage).toBe(
-      './assets/branding/ranpon-android-foreground-dev.png',
+      './assets/branding/virave-android-foreground-dev.png',
     );
     expect(resolved.android?.adaptiveIcon?.monochromeImage).toBe(
-      './assets/branding/ranpon-android-monochrome-dev.png',
+      './assets/branding/virave-android-monochrome-dev.png',
     );
+    expect(getSplashOptions(resolved)).toMatchObject({
+      backgroundColor: '#061B13',
+      image: './assets/branding/virave-splash-symbol.png',
+      imageWidth: 144,
+    });
     expect(resolved.extra?.appVariant).toBe('development');
 
     jest.resetModules();

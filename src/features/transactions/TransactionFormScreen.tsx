@@ -675,7 +675,7 @@ function AccountPicker({
           </Text>
           {selectedAccount ? (
             <Text style={[styles.accountBalance, { color: colors.textSecondary }]} numberOfLines={2}>
-              {ACCOUNT_TYPE_LABELS[selectedAccount.accountType]} · {selectedAccount.classification === 'CURRENT' ? 'Current' : 'Savings'} · {formatVisibleCentavos(selectedAccount.balanceCentavos, hideAmounts)}
+              {ACCOUNT_TYPE_LABELS[selectedAccount.accountType]} · {selectedAccount.accountType === 'PHYSICAL_CASH' ? 'Physical Cash' : selectedAccount.classification === 'CURRENT' ? 'Current' : 'Savings'} · {formatVisibleCentavos(selectedAccount.balanceCentavos, hideAmounts)}
             </Text>
           ) : null}
         </View>
@@ -694,7 +694,7 @@ function AccountPicker({
               return (
                 <Pressable
                   accessibilityRole="radio"
-                  accessibilityLabel={`${account.name}, ${ACCOUNT_TYPE_LABELS[account.accountType]}, ${account.classification === 'CURRENT' ? 'Current' : 'Savings'}, ${balanceLabel}`}
+                  accessibilityLabel={`${account.name}, ${ACCOUNT_TYPE_LABELS[account.accountType]}, ${account.accountType === 'PHYSICAL_CASH' ? 'Physical Cash' : account.classification === 'CURRENT' ? 'Current' : 'Savings'}, ${balanceLabel}`}
                   accessibilityState={{ selected }}
                   onPress={() => {
                     onSelect(account.id);
@@ -711,7 +711,7 @@ function AccountPicker({
                   <View style={styles.accountChoiceContent}>
                     <Text style={[styles.accountName, { color: colors.text }]}>{account.name}</Text>
                     <Text style={[styles.accountBalance, { color: colors.textSecondary }]}>
-                      {ACCOUNT_TYPE_LABELS[account.accountType]} · {account.classification === 'CURRENT' ? 'Current' : 'Savings'}
+                      {ACCOUNT_TYPE_LABELS[account.accountType]} · {account.accountType === 'PHYSICAL_CASH' ? 'Physical Cash' : account.classification === 'CURRENT' ? 'Current' : 'Savings'}
                     </Text>
                     <Text style={[styles.accountBalance, { color: colors.textSecondary }]}>{balanceLabel}</Text>
                   </View>

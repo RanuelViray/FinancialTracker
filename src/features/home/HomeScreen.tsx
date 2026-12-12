@@ -7,9 +7,10 @@ import { ActionButton } from '@/components/ActionButton';
 import { AppIcon } from '@/components/AppIcon';
 import { AppPage } from '@/components/AppPage';
 import { EmptyState } from '@/components/EmptyState';
+import { ViraveBrandHeader } from '@/components/ViraveBrandHeader';
 import { RecentTransactionList } from '@/components/RecentTransactionList';
 import { SectionHeading } from '@/components/SectionHeading';
-import { BorderRadius, Brand, Dimensions, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Dimensions, Spacing, Typography } from '@/constants/theme';
 import { useAppTheme } from '@/hooks/use-app-theme';
 import { useFinanceSnapshot } from '@/hooks/use-finance-snapshot';
 import { useAppPreferences } from '@/providers/app-preferences-provider';
@@ -38,6 +39,10 @@ export function HomeScreen() {
     summary.overallCentavos > 0
       ? (summary.savingsCentavos / summary.overallCentavos) * 100
       : 0;
+  const physicalCashShare =
+    summary.overallCentavos > 0
+      ? (summary.physicalCashCentavos / summary.overallCentavos) * 100
+      : 0;
 
   async function toggleBalanceVisibility() {
     setPreferenceError(null);
@@ -53,7 +58,8 @@ export function HomeScreen() {
   }
 
   return (
-    <AppPage title="Home" subtitle={Brand.tagline}>
+    <AppPage>
+      <ViraveBrandHeader />
       <View style={[styles.balancePanel, { backgroundColor: colors.primary }]}>
         <View style={styles.balanceHeading}>
           <Text style={[styles.balanceLabel, { color: colors.onPrimary }]}>TOTAL BALANCE</Text>
@@ -154,17 +160,15 @@ export function HomeScreen() {
           <View style={[styles.divider, { backgroundColor: colors.divider }]} />
           <BalanceLine
             label="Physical cash"
+            markerColor={colors.physicalCash}
             centavos={summary.physicalCashCentavos}
             unavailable={Boolean(error)}
             hidden={balancesHidden}
           />
         </View>
-        <Text style={[styles.breakdownNote, { color: colors.textSecondary }]}>
-          Physical cash is included in Current funds.
-        </Text>
         {!balancesHidden && summary.overallCentavos > 0 ? (
           <View
-            accessibilityLabel={`Current funds ${Math.round(currentShare)} percent, savings ${Math.round(savingsShare)} percent`}
+            accessibilityLabel={`Current funds ${Math.round(currentShare)} percent, savings ${Math.round(savingsShare)} percent, Physical Cash ${Math.round(physicalCashShare)} percent`}
             accessibilityRole="progressbar"
             style={[styles.compositionTrack, { backgroundColor: colors.mutedSurface }]}>
             <View
@@ -177,6 +181,12 @@ export function HomeScreen() {
               style={[
                 styles.compositionSavings,
                 { width: `${savingsShare}%`, backgroundColor: colors.transfer },
+              ]}
+            />
+            <View
+              style={[
+                styles.compositionPhysicalCash,
+                { width: `${physicalCashShare}%`, backgroundColor: colors.physicalCash },
               ]}
             />
           </View>
@@ -351,9 +361,6 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  breakdownNote: {
-    ...Typography.caption,
-  },
   monthlySummary: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -368,6 +375,9 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   compositionSavings: {
+    height: '100%',
+  },
+  compositionPhysicalCash: {
     height: '100%',
   },
   balanceLine: {

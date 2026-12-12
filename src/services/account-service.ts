@@ -1,9 +1,12 @@
 import * as Crypto from 'expo-crypto';
 import type { SQLiteDatabase } from 'expo-sqlite';
+import type { PinVerification } from '@/services/local-pin';
 
 import {
   archiveZeroBalanceAccount,
   createAccountWithOpeningBalance,
+  softDeleteAccount,
+  getAccountDeletionAssessment,
   restoreArchivedAccount,
   updateAccountMetadata,
 } from '@/repositories/account-repository';
@@ -12,6 +15,8 @@ import type { Account, AccountDraft } from '@/types/finance';
 export type AccountDraftErrors = Partial<
   Record<'name' | 'accountType' | 'classification' | 'initialBalance' | 'color' | 'icon', string>
 >;
+
+export const ACCOUNT_DELETE_CONFIRMATION = 'DELETE';
 
 const validIcons = new Set(['wallet', 'bank', 'cash', 'card']);
 
@@ -30,8 +35,26 @@ export function validateAccountDraft(
   if (!draft.accountType) {
     errors.accountType = 'Choose an account type.';
   }
-  if (!draft.classification) {
+  if (draft.accountType === 'OTHER' && requireInitialBalance) {
+    errors.accountType = 'Choose a supported Bank, E-Wallet, or Physical Cash account type.';
+  }
+  if (draft.accountType === 'PHYSICAL_CASH' && draft.classification !== 'PHYSICAL_CASH') {
+    errors.classification = 'Physical Cash accounts are classified as Physical Cash.';
+  } else if (
+    (draft.accountType === 'TRADITIONAL_BANK' ||
+      draft.accountType === 'DIGITAL_BANK' ||
+      draft.accountType === 'E_WALLET') &&
+    draft.classification !== 'CURRENT' && draft.classification !== 'SAVINGS') {
     errors.classification = 'Choose Current or Savings.';
+  } else if (
+    draft.accountType === 'OTHER' &&
+    !requireInitialBalance &&
+    draft.classification !== 'CURRENT' &&
+    draft.classification !== 'SAVINGS'
+  ) {
+    errors.classification = 'Choose a supported Bank or E-Wallet classification.';
+  } else if (!draft.accountType) {
+    errors.classification = 'Choose an account type first.';
   }
   if (
     requireInitialBalance &&
@@ -73,9 +96,11 @@ export async function createAccount(db: SQLiteDatabase, draft: AccountDraft): Pr
     color: draft.color,
     icon: draft.icon,
     isArchived: false,
+    isDeleted: false,
     createdAt: timestamp,
     updatedAt: timestamp,
     archivedAt: null,
+    deletedAt: null,
     balanceCentavos: draft.initialBalanceCentavos,
   };
 
@@ -115,4 +140,38 @@ export async function archiveAccount(db: SQLiteDatabase, accountId: string): Pro
 
 export async function restoreAccount(db: SQLiteDatabase, accountId: string): Promise<void> {
   await restoreArchivedAccount(db, accountId, new Date().toISOString());
+}
+
+export async function getAccountDeletionReview(db: SQLiteDatabase, accountId: string) {
+  return getAccountDeletionAssessment(db, accountId);
+}
+
+export async function deleteAccount(
+  db: SQLiteDatabase,
+  accountId: string,
+  confirmation: string,
+  options: {
+    pinEnabled: boolean;
+    pin?: string;
+    verifyPin?: (pin: string) => Promise<PinVerification>;
+    authorizationIsCurrent?: () => boolean;
+  },
+): Promise<void> {
+  if (confirmation !== ACCOUNT_DELETE_CONFIRMATION) {
+    throw new Error(`Type ${ACCOUNT_DELETE_CONFIRMATION} to confirm.`);
+  }
+  if (options.pinEnabled) {
+    if (options.pin === undefined || options.verifyPin === undefined) {
+      throw new Error('Verify the current app PIN before deleting this account.');
+    }
+    const verification = await options.verifyPin(options.pin);
+    if (!verification.success) {
+      throw new Error(
+        verification.retryAt
+          ? 'Too many attempts. Wait for the retry timer before trying again.'
+          : 'The current app PIN is incorrect.',
+      );
+    }
+  }
+  await softDeleteAccount(db, accountId, new Date().toISOString(), options.authorizationIsCurrent);
 }

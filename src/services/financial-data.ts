@@ -23,6 +23,8 @@ export type BackupAccount = {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+  /** Missing in legacy v4/v5 encrypted backups; restores as null. */
+  deleted_at?: string | null;
 };
 
 export type BackupTransaction = {
@@ -87,8 +89,8 @@ const RESTORE_MUTATION_TRIGGERS = `
   CREATE TRIGGER IF NOT EXISTS transactions_active_accounts_only
     BEFORE INSERT ON transactions
     WHEN NEW.type <> 'OPENING_BALANCE' AND (
-      EXISTS (SELECT 1 FROM accounts WHERE id = NEW.account_id AND is_archived = 1) OR
-      EXISTS (SELECT 1 FROM accounts WHERE id = NEW.related_account_id AND is_archived = 1)
+      EXISTS (SELECT 1 FROM accounts WHERE id = NEW.account_id AND (is_archived = 1 OR deleted_at IS NOT NULL)) OR
+      EXISTS (SELECT 1 FROM accounts WHERE id = NEW.related_account_id AND (is_archived = 1 OR deleted_at IS NOT NULL))
     )
     BEGIN
       SELECT RAISE(ABORT, 'financial transactions require active accounts');
@@ -176,7 +178,7 @@ export async function readFinancialDataSnapshotWithin(
 ): Promise<FinancialDataSnapshot> {
   const accounts = await database.getAllAsync<AccountRow>(
     `SELECT id, name, account_type, classification, color, icon, is_archived,
-            created_at, updated_at, archived_at
+            created_at, updated_at, archived_at, deleted_at
      FROM accounts
      ORDER BY id`,
   );
@@ -261,18 +263,19 @@ export async function replaceFinancialDataWithin(
     await database.runAsync(
       `INSERT INTO accounts (
         id, name, account_type, classification, color, icon, is_archived,
-        created_at, updated_at, archived_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        created_at, updated_at, archived_at, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       account.id,
       account.name,
       account.account_type,
-      account.classification,
+      account.account_type === 'PHYSICAL_CASH' ? 'CURRENT' : account.classification,
       account.color,
       account.icon,
       account.is_archived,
       account.created_at,
       account.updated_at,
       account.archived_at,
+      account.deleted_at ?? null,
     );
   }
   for (const transaction of snapshot.transactions) {
@@ -434,6 +437,8 @@ function analyzeFinancialDataSnapshot(
       !isIsoTimestamp(account.updated_at) ||
       !isNullableString(account.archived_at) ||
       (account.archived_at !== null && !isIsoTimestamp(account.archived_at)) ||
+      (account.deleted_at !== undefined && !isNullableString(account.deleted_at)) ||
+      (account.deleted_at != null && !isIsoTimestamp(account.deleted_at)) ||
       (account.is_archived === 0 && account.archived_at !== null) ||
       (account.is_archived === 1 && account.archived_at === null) ||
       new Date(account.updated_at).getTime() < new Date(account.created_at).getTime() ||
@@ -609,8 +614,10 @@ function analyzeFinancialDataSnapshot(
   }
 
   let overall = 0n;
-  for (const amount of balances.values()) {
-    overall += amount;
+  for (const account of accounts.values()) {
+    if (account.is_archived === 0 && account.deleted_at == null) {
+      overall += balances.get(account.id) ?? 0n;
+    }
   }
   if (overall > MAX_SAFE_CENTAVOS) {
     issues.push('The overall balance exceeds the supported integer-centavo range.');
